@@ -23,6 +23,12 @@ from telegram.ext import (
 from store import Store
 from bill_parser import BillParser
 
+from datetime import date
+
+from calc import compute_split
+from ledger import read_previous_readings, append_cycle
+from message_generator import generate_messages
+
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
 )
@@ -158,6 +164,115 @@ async def on_pdf(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+def _current_split():
+    """Build the split from cycle state. Returns (split_doc, error_str)."""
+    cycle = STORE.cycle()
+    if not cycle.get("open"):
+        return None, "No open cycle. Use /newbill."
+    bill = cycle.get("bill")
+    if not bill:
+        return None, "No bill yet — forward me the TNB PDF."
+    missing = STORE.missing_rooms()
+    if missing:
+        return None, "Missing readings for: " + ", ".join(missing)
+
+    current = {room: cycle["readings"][room]["kwh"] for room in CONFIG["rooms"]}
+    previous = read_previous_readings(dict(CONFIG["ledger"]))
+    people = STORE.people_map()
+    split = compute_split(bill["total_amount"], bill["total_kwh"], current, previous, people)
+
+    split_doc = {
+        "billing_period_start": bill.get("billing_period_start"),
+        "billing_period_end": bill.get("billing_period_end"),
+        "total_amount": bill["total_amount"],
+        "total_kwh": bill["total_kwh"],
+        "split": split["split"],
+        "_rate": split["rate"],
+        "_hf_part": split["hf_part"],
+        "_current_readings": current,
+    }
+    return split_doc, None
+
+
+async def cmd_setpeople(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    # Usage: /setpeople Big Room 3   (room may contain spaces; last token is count)
+    if len(context.args) < 2:
+        await update.message.reply_text("Usage: /setpeople <Room Name> <count>")
+        return
+    count = context.args[-1]
+    room = " ".join(context.args[:-1])
+    if room not in CONFIG["rooms"]:
+        await update.message.reply_text(f"Unknown room '{room}'. Rooms: {', '.join(CONFIG['rooms'])}")
+        return
+    STORE.set_people_override(room, int(count))
+    await update.message.reply_text(f"Set {room} headcount to {count} for this cycle.")
+
+
+async def cmd_preview(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    split_doc, err = _current_split()
+    if err:
+        await update.message.reply_text("⚠️ " + err)
+        return
+    msgs = generate_messages(split_doc, CONFIG)
+    lines = [
+        f"*Preview* — rate RM {split_doc['_rate']:.4f}/kWh, "
+        f"house-fund electricity part RM {split_doc['_hf_part']:.2f}",
+        "",
+    ]
+    for m in msgs:
+        recipients = [u["name"] for u in STORE.users_in_room(m["room"])]
+        count, source = STORE.headcount(m["room"])
+        lines.append(f"*{m['room']}* — {count} people ({source}); will DM: "
+                     f"{', '.join(recipients) or '⚠️ nobody registered'}")
+        lines.append(m["text"])
+        lines.append("")
+    lines.append("If correct, run /send.")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+
+
+async def cmd_send(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    split_doc, err = _current_split()
+    if err:
+        await update.message.reply_text("⚠️ " + err)
+        return
+    msgs = {m["room"]: m for m in generate_messages(split_doc, CONFIG)}
+    qr_path = CONFIG["messaging"]["qr_image_path"]
+    sent, failed = [], []
+    for room in CONFIG["rooms"]:
+        text = msgs[room]["text"]
+        for user in STORE.users_in_room(room):
+            try:
+                with open(qr_path, "rb") as photo:
+                    await context.bot.send_photo(chat_id=user["id"], photo=photo, caption=text)
+                sent.append(user["name"])
+            except Exception as e:  # never aborts the rest of the run
+                log.warning("send to %s failed: %s", user["name"], e)
+                failed.append(f"{user['name']} ({room})")
+
+    # Persist to the Excel ledger and close the cycle.
+    split_for_ledger = {"rate": split_doc["_rate"], "hf_part": split_doc["_hf_part"], "split": split_doc["split"]}
+    append_cycle(
+        dict(CONFIG["ledger"]),
+        readings=split_doc["_current_readings"],
+        total_kwh=split_doc["total_kwh"],
+        bill_amount=split_doc["total_amount"],
+        split=split_for_ledger,
+        when=date.today(),
+    )
+    STORE.close_cycle()
+
+    report = [f"✅ Sent to {len(sent)} people; ledger updated; cycle closed."]
+    if failed:
+        report.append("⚠️ Could not reach (ask them to /start): " + ", ".join(failed))
+    await update.message.reply_text("\n".join(report))
+
+
 def build_application():
     load_dotenv()
     token = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -168,6 +283,9 @@ def build_application():
     app.add_handler(CommandHandler("reading", cmd_reading))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(MessageHandler(filters.Document.PDF, on_pdf))
+    app.add_handler(CommandHandler("setpeople", cmd_setpeople))
+    app.add_handler(CommandHandler("preview", cmd_preview))
+    app.add_handler(CommandHandler("send", cmd_send))
     return app
 
 

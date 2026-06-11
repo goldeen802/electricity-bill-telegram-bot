@@ -1,0 +1,13 @@
+{
+  "generated_at": "2026-05-23T10:00:00",
+  "group": "BH Electricity Bill",
+  "items": [
+    {
+      "type": "pdf",
+      "file": "data/raw/tnb_bill_apr.pdf",
+      "sender": "Alice Tan",
+      "timestamp": "2026-05-20T18:30:00",
+      "message_text": "April electric bill"
+    }
+  ]
+}

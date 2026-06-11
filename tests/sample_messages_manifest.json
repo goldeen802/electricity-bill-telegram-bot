@@ -1,0 +1,56 @@
+{
+  "group": "BH Electricity Bill",
+  "generated_at": "2026-05-23T10:00:00",
+  "items": [
+    {
+      "id": 1,
+      "type": "text",
+      "sender": "Alice",
+      "timestamp": "2026-05-20T09:05:00",
+      "message_text": "BR 3069"
+    },
+    {
+      "id": 2,
+      "type": "text",
+      "sender": "Bob",
+      "timestamp": "2026-05-20T09:12:00",
+      "message_text": "sr1 1290 kwh"
+    },
+    {
+      "id": 3,
+      "type": "text",
+      "sender": "Charlie",
+      "timestamp": "2026-05-20T09:18:00",
+      "message_text": "SR2 2960"
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "sender": "David",
+      "timestamp": "2026-05-20T09:25:00",
+      "message_text": "the big dog ate 5 biscuits"
+    },
+    {
+      "id": 5,
+      "type": "text",
+      "sender": "Landlord",
+      "timestamp": "2026-05-20T09:30:00",
+      "message_text": "BR 3069, SR1 1290, SR2 2960"
+    },
+    {
+      "id": 6,
+      "type": "text",
+      "sender": "Alice",
+      "timestamp": "2026-05-20T09:45:00",
+      "message_text": "Ok noted"
+    },
+    {
+      "id": 7,
+      "type": "pdf",
+      "sender": "Alice",
+      "timestamp": "2026-05-20T10:00:00",
+      "file": "data/raw/tnb_bill_apr.pdf",
+      "message_text": "April bill"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "_comment": "COPY this file to config.json and fill in your real details. Phone numbers must be digits only, with country code and NO + sign (Malaysia example: 60123456789).",
+  "whatsapp_group_name": "BH Electricity Bill",
+  "rooms": [
+    "Big Room",
+    "Single Room",
+    "Small Room"
+  ],
+  "room_keywords": {
+    "Big Room":    ["br"],
+    "Single Room": ["sr1"],
+    "Small Room":  ["sr2"]
+  },
+  "paths": {
+    "raw": "data/raw",
+    "parsed": "data/parsed",
+    "output": "data/output"
+  },
+  "excel": {
+    "workbook_path": "House Fund.xlsm",
+    "sheet_name": "Summary Sheet",
+    "macro_name": "AC_Calculator.CalculateACBill",
+    "input_cells": {
+      "total_bill": "C3",
+      "total_kwh": "C4"
+    },
+    "room_cells": {
+      "Big Room": {
+        "reading": "C7",
+        "people": "C8",
+        "charge": "C9",
+        "per_person": "C10"
+      },
+      "Single Room": {
+        "reading": "G7",
+        "people": "G8",
+        "charge": "G9",
+        "per_person": "G10"
+      },
+      "Small Room": {
+        "reading": "K7",
+        "people": "K8",
+        "charge": "K9",
+        "per_person": "K10"
+      }
+    }
+  },
+  "room_contacts": {
+    "Big Room": [
+      "60100000001",
+      "60100000002",
+      "60100000003"
+    ],
+    "Single Room": [
+      "60100000004"
+    ],
+    "Small Room": [
+      "60100000005",
+      "60100000006",
+      "60100000007"
+    ]
+  },
+  "messaging": {
+    "house_fund_amount": 50,
+    "qr_image_path": "assets/maybank_qr.jpeg",
+    "message_template": "Hi brother, can pay this month house fund to the QR code above. The amount you need to pay is {house_fund}(this month house fund) + {aircon:.2f} (aircon) = {total:.2f}. Can screenshot to me the receipt after the payment, thanks!"
+  }
+}

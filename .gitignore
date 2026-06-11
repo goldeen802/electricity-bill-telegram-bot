@@ -1,0 +1,28 @@
+# ─────────────────────────────────────────────────────────────
+# PRIVATE / SENSITIVE — never publish these to GitHub
+# ─────────────────────────────────────────────────────────────
+# Your real settings with real phone numbers (use config.example.json instead)
+config.json
+
+# Scraped WhatsApp messages, downloaded bill PDFs, and the saved
+# WhatsApp login session all live under data/
+data/
+
+# Your financial spreadsheet
+House Fund.xlsm
+
+# Your personal payment QR code
+assets/maybank_qr.jpeg
+
+# Optional secrets file
+.env
+
+# ─────────────────────────────────────────────────────────────
+# Python junk — no need to publish
+# ─────────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/

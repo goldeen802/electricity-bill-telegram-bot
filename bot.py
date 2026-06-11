@@ -2,7 +2,7 @@
 
 Run: python bot.py   (or pythonw bot.py for hidden auto-start)
 Roommates: /start -> pick room -> /reading <number> in the group.
-Admin (DM): /newbill, forward the TNB PDF, /status, /setpeople, /preview, /send.
+Admin (DM): /newbill, forward the TNB PDF, /status, /setreading, /setpeople, /preview, /send.
 """
 import json
 import logging
@@ -112,6 +112,31 @@ async def cmd_reading(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     STORE.record_reading(room, value, user.full_name)
     await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({user.full_name}).")
+
+
+async def cmd_setreading(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin: key in a reading for ANY room. Usage: /setreading Big Room 3448.1"""
+    if not is_admin(update.effective_user.id):
+        return
+    # Room name may contain spaces; the last token is the reading value.
+    if len(context.args) < 2:
+        await update.message.reply_text("Usage: /setreading <Room Name> <reading>")
+        return
+    raw = context.args[-1]
+    room = " ".join(context.args[:-1])
+    if room not in CONFIG["rooms"]:
+        await update.message.reply_text(f"Unknown room '{room}'. Rooms: {', '.join(CONFIG['rooms'])}")
+        return
+    try:
+        value = float(raw)
+    except ValueError:
+        await update.message.reply_text("That doesn't look like a number. Example: /setreading Big Room 3448.1")
+        return
+    if not STORE.cycle().get("open"):
+        await update.message.reply_text("No billing cycle is open yet — use /newbill first.")
+        return
+    STORE.record_reading(room, value, "admin")
+    await update.message.reply_text(f"✅ {room}: {value} kWh recorded (admin).")
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -281,6 +306,7 @@ def build_application():
     app.add_handler(CallbackQueryHandler(on_room_chosen, pattern=r"^room:"))
     app.add_handler(CommandHandler("newbill", cmd_newbill))
     app.add_handler(CommandHandler("reading", cmd_reading))
+    app.add_handler(CommandHandler("setreading", cmd_setreading))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(MessageHandler(filters.Document.PDF, on_pdf))
     app.add_handler(CommandHandler("setpeople", cmd_setpeople))

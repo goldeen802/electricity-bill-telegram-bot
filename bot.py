@@ -66,12 +66,74 @@ async def on_room_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def cmd_newbill(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    STORE.open_cycle()
+    await update.message.reply_text(
+        "New billing cycle opened. Now forward me the TNB bill PDF, and tell "
+        "roommates to send `/reading <number>`."
+    )
+    group_id = CONFIG["telegram"].get("group_chat_id")
+    if group_id:
+        await context.bot.send_message(
+            chat_id=group_id,
+            text="📢 New electricity bill cycle is open!\n"
+            + CONFIG["telegram"]["reading_prompt"]
+            + "\nSubmit with: /reading <number>",
+        )
+
+
+async def cmd_reading(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    room = STORE.room_of(user.id)
+    if room is None:
+        await update.message.reply_text(
+            "I don't know your room yet. DM me /start first to register."
+        )
+        return
+    if not context.args:
+        await update.message.reply_text("Usage: /reading 3448.1")
+        return
+    try:
+        value = float(context.args[0])
+    except ValueError:
+        await update.message.reply_text("That doesn't look like a number. Example: /reading 3448.1")
+        return
+    if not STORE.cycle().get("open"):
+        await update.message.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
+        return
+    STORE.record_reading(room, value, user.full_name)
+    await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({user.full_name}).")
+
+
+async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    cycle = STORE.cycle()
+    if not cycle.get("open"):
+        await update.message.reply_text("No open cycle. Use /newbill to start one.")
+        return
+    lines = ["*Cycle status*"]
+    bill = cycle.get("bill")
+    lines.append(f"Bill: RM {bill['total_amount']} / {bill['total_kwh']} kWh" if bill else "Bill: ⏳ not received")
+    for room in CONFIG["rooms"]:
+        r = cycle.get("readings", {}).get(room)
+        count, source = STORE.headcount(room)
+        reading = f"{r['kwh']} kWh ({r['by']})" if r else "❌ missing"
+        lines.append(f"• {room}: {reading} — {count} people ({source})")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+
+
 def build_application():
     load_dotenv()
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CallbackQueryHandler(on_room_chosen, pattern=r"^room:"))
+    app.add_handler(CommandHandler("newbill", cmd_newbill))
+    app.add_handler(CommandHandler("reading", cmd_reading))
+    app.add_handler(CommandHandler("status", cmd_status))
     return app
 
 

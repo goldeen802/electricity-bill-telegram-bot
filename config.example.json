@@ -1,64 +1,30 @@
 {
-  "_comment": "COPY this file to config.json and fill in your real details. Phone numbers must be digits only, with country code and NO + sign (Malaysia example: 60123456789).",
-  "whatsapp_group_name": "BH Electricity Bill",
-  "rooms": [
-    "Big Room",
-    "Single Room",
-    "Small Room"
-  ],
-  "room_keywords": {
-    "Big Room":    ["br"],
-    "Single Room": ["sr1"],
-    "Small Room":  ["sr2"]
+  "rooms": ["Big Room", "Single Room", "Small Room"],
+  "admin_user_id": 0,
+  "telegram": {
+    "group_chat_id": 0,
+    "reading_prompt": "Reply with your room's current meter reading (a number, e.g. 3448.1)."
   },
-  "paths": {
-    "raw": "data/raw",
-    "parsed": "data/parsed",
-    "output": "data/output"
-  },
-  "excel": {
+  "room_people": { "Big Room": 3, "Single Room": 1, "Small Room": 3 },
+  "paths": { "parsed": "data/parsed", "output": "data/output" },
+  "ledger": {
     "workbook_path": "House Fund.xlsm",
-    "sheet_name": "Summary Sheet",
-    "macro_name": "AC_Calculator.CalculateACBill",
-    "input_cells": {
-      "total_bill": "C3",
-      "total_kwh": "C4"
-    },
-    "room_cells": {
-      "Big Room": {
-        "reading": "C7",
-        "people": "C8",
-        "charge": "C9",
-        "per_person": "C10"
-      },
-      "Single Room": {
-        "reading": "G7",
-        "people": "G8",
-        "charge": "G9",
-        "per_person": "G10"
-      },
-      "Small Room": {
-        "reading": "K7",
-        "people": "K8",
-        "charge": "K9",
-        "per_person": "K10"
-      }
-    }
-  },
-  "room_contacts": {
-    "Big Room": [
-      "60100000001",
-      "60100000002",
-      "60100000003"
-    ],
-    "Single Room": [
-      "60100000004"
-    ],
-    "Small Room": [
-      "60100000005",
-      "60100000006",
-      "60100000007"
-    ]
+    "reading_sheet": "AC kWh reading",
+    "date_col": "A",
+    "room_reading_cols": { "Big Room": "B", "Single Room": "C", "Small Room": "D" },
+    "ac_usage_col": "E",
+    "kwh_col": "F",
+    "rate_col": "L",
+    "room_charge_cols": { "Big Room": "M", "Single Room": "N", "Small Room": "O" },
+    "hf_part_col": "P",
+    "bill_col": "Q",
+    "total_ac_charge_col": "R",
+    "housefund_sheet": "House Fund",
+    "hf_out_start_row": 5,
+    "hf_out_date_col": 5,
+    "hf_out_amount_col": 6,
+    "hf_out_remark_col": 7,
+    "hf_out_remark": "TNB Bill (HF)"
   },
   "messaging": {
     "house_fund_amount": 50,

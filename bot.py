@@ -21,6 +21,7 @@ from telegram.ext import (
 )
 
 from store import Store
+from bill_parser import BillParser
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -125,6 +126,38 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
 
 
+async def on_pdf(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    doc = update.message.document
+    if not doc or not doc.file_name.lower().endswith(".pdf"):
+        return
+    if not STORE.cycle().get("open"):
+        await update.message.reply_text("Open a cycle first with /newbill, then send the PDF.")
+        return
+
+    parsed_dir = Path(CONFIG["paths"]["parsed"])
+    parsed_dir.mkdir(parents=True, exist_ok=True)
+    pdf_path = parsed_dir / "bill.pdf"
+    tg_file = await doc.get_file()
+    await tg_file.download_to_drive(str(pdf_path))
+
+    bill = BillParser().extract_from_pdf(str(pdf_path))
+    missing = [f for f in ("total_kwh", "total_amount") if bill.get(f) is None]
+    if missing:
+        await update.message.reply_text(
+            "I couldn't read these fields from the PDF: "
+            + ", ".join(missing)
+            + ".\nIt may be a scanned image. You can set them manually later."
+        )
+        return
+    STORE.set_bill(bill)
+    await update.message.reply_text(
+        f"📄 Bill read: RM {bill['total_amount']} for {bill['total_kwh']} kWh "
+        f"({bill.get('billing_period_start')} → {bill.get('billing_period_end')})."
+    )
+
+
 def build_application():
     load_dotenv()
     token = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -134,6 +167,7 @@ def build_application():
     app.add_handler(CommandHandler("newbill", cmd_newbill))
     app.add_handler(CommandHandler("reading", cmd_reading))
     app.add_handler(CommandHandler("status", cmd_status))
+    app.add_handler(MessageHandler(filters.Document.PDF, on_pdf))
     return app
 
 

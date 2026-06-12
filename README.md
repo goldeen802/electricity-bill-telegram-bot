@@ -233,7 +233,7 @@ software quickly.
 - `store.py` — remembers who is in which room, the admins, and the current cycle.
 - `bill_parser.py` — reads the TNB PDF.
 - `message_generator.py` — builds each person's payment message.
-- `start_bot.vbs` / `setup.bat` / `uninstall.bat` — hidden auto-start.
+- `setup.bat` / `uninstall.bat` — hidden auto-start (no admin needed).
 - `House Fund.xlsm` — your running ledger (kept private, not in git).
 - `config.json` — your settings (kept private). `config.example.json` is the
   shareable template.

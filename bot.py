@@ -3,7 +3,7 @@
 Run: python bot.py   (or pythonw bot.py for hidden auto-start)
 Roommates: /start -> pick room. Submit a reading with /reading <n> (your own
 room) or the short per-room commands /br <n>, /sr1 <n>, /sr2 <n> (anyone).
-Admin (DM): /newbill, forward the TNB PDF, /status, /setreading, /setpeople, /preview, /send.
+Admin (DM): /newbill, forward the TNB PDF, /status, /headcount, /people, /preview, /send.
 """
 import json
 import logging
@@ -155,31 +155,6 @@ def _make_room_reading_handler(cmd, room):
     return handler
 
 
-async def cmd_setreading(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin: key in a reading for ANY room. Usage: /setreading Big Room 3448.1"""
-    if not is_admin(update.effective_user.id):
-        return
-    # Room name may contain spaces; the last token is the reading value.
-    if len(context.args) < 2:
-        await update.message.reply_text("Usage: /setreading <Room Name> <reading>")
-        return
-    raw = context.args[-1]
-    room = " ".join(context.args[:-1])
-    if room not in CONFIG["rooms"]:
-        await update.message.reply_text(f"Unknown room '{room}'. Rooms: {', '.join(CONFIG['rooms'])}")
-        return
-    try:
-        value = float(raw)
-    except ValueError:
-        await update.message.reply_text("That doesn't look like a number. Example: /setreading Big Room 3448.1")
-        return
-    if not STORE.cycle().get("open"):
-        await update.message.reply_text("No billing cycle is open yet — use /newbill first.")
-        return
-    STORE.record_reading(room, value, "admin")
-    await update.message.reply_text(f"✅ {room}: {value} kWh recorded (admin).")
-
-
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
@@ -260,20 +235,24 @@ def _current_split():
     return split_doc, None
 
 
-async def cmd_setpeople(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_headcount(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin: set how many people a room's charge is split between, this cycle."""
     if not is_admin(update.effective_user.id):
         return
-    # Usage: /setpeople Big Room 3   (room may contain spaces; last token is count)
+    # Usage: /headcount Big Room 3   (room may contain spaces; last token is the count)
     if len(context.args) < 2:
-        await update.message.reply_text("Usage: /setpeople <Room Name> <count>")
+        await update.message.reply_text("Usage: /headcount <Room Name> <number of people>")
         return
     count = context.args[-1]
     room = " ".join(context.args[:-1])
     if room not in CONFIG["rooms"]:
         await update.message.reply_text(f"Unknown room '{room}'. Rooms: {', '.join(CONFIG['rooms'])}")
         return
+    if not count.isdigit():
+        await update.message.reply_text("The number of people must be a whole number, e.g. /headcount Big Room 3")
+        return
     STORE.set_people_override(room, int(count))
-    await update.message.reply_text(f"Set {room} headcount to {count} for this cycle.")
+    await update.message.reply_text(f"✅ {room} will be split between {count} people this cycle.")
 
 
 async def cmd_preview(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -350,8 +329,7 @@ def _public_command_list():
 def _admin_command_list():
     return _public_command_list() + [
         BotCommand("newbill", "Open a new billing cycle"),
-        BotCommand("setreading", "Set any room's reading"),
-        BotCommand("setpeople", "Set a room's headcount"),
+        BotCommand("headcount", "Set how many people split a room"),
         BotCommand("status", "Show who has submitted"),
         BotCommand("people", "Manage people & admins"),
         BotCommand("preview", "Preview everyone's amount"),
@@ -464,10 +442,9 @@ def build_application():
     app.add_handler(CallbackQueryHandler(on_room_chosen, pattern=r"^room:"))
     app.add_handler(CommandHandler("newbill", cmd_newbill))
     app.add_handler(CommandHandler("reading", cmd_reading))
-    app.add_handler(CommandHandler("setreading", cmd_setreading))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(MessageHandler(filters.Document.PDF, on_pdf))
-    app.add_handler(CommandHandler("setpeople", cmd_setpeople))
+    app.add_handler(CommandHandler("headcount", cmd_headcount))
     app.add_handler(CommandHandler("preview", cmd_preview))
     app.add_handler(CommandHandler("send", cmd_send))
     app.add_handler(CommandHandler("people", cmd_people))

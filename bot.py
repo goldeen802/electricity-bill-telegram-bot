@@ -42,17 +42,11 @@ logging.basicConfig(
 log = logging.getLogger("billbot")
 
 CONFIG = json.loads(Path("config.json").read_text(encoding="utf-8"))
-STORE = Store(
-    registry_path=Path("data/registry.json"),
-    cycle_path=Path("data/cycle.json"),
-    rooms=CONFIG["rooms"],
-    room_people_default=CONFIG["room_people"],
-)
 
 
-def _admin_ids():
-    """All admin Telegram user ids. Supports a list (admin_user_ids) or a single
-    legacy admin_user_id."""
+def _admin_seed():
+    """Initial admin ids from config (list admin_user_ids or legacy admin_user_id).
+    Used ONLY to seed the store the first time; afterwards admins are phone-managed."""
     ids = CONFIG.get("admin_user_ids")
     if ids is None:
         single = CONFIG.get("admin_user_id")
@@ -60,8 +54,17 @@ def _admin_ids():
     return [int(x) for x in ids if x]
 
 
+STORE = Store(
+    registry_path=Path("data/registry.json"),
+    cycle_path=Path("data/cycle.json"),
+    rooms=CONFIG["rooms"],
+    room_people_default=CONFIG["room_people"],
+    admin_seed=_admin_seed(),
+)
+
+
 def is_admin(user_id):
-    return user_id in _admin_ids()
+    return STORE.is_admin(user_id)
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -336,32 +339,161 @@ async def cmd_send(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(report))
 
 
-async def _post_init(app):
-    """Populate the Telegram "/" command menu (dropdown).
+def _public_command_list():
+    cmds = [BotCommand("start", "Register which room you live in")]
+    for cmd, room in CONFIG.get("room_commands", {}).items():
+        cmds.append(BotCommand(cmd, f"Submit {room} meter reading"))
+    cmds.append(BotCommand("reading", "Submit your own room's reading"))
+    return cmds
 
-    Everyone sees the registration + reading commands; the admin additionally
-    sees the management commands (scoped to the admin's private chat).
-    """
-    room_cmds = CONFIG.get("room_commands", {})
-    public = [BotCommand("start", "Register which room you live in")]
-    for cmd, room in room_cmds.items():
-        public.append(BotCommand(cmd, f"Submit {room} meter reading"))
-    public.append(BotCommand("reading", "Submit your own room's reading"))
-    await app.bot.set_my_commands(public)
 
-    admin_cmds = public + [
+def _admin_command_list():
+    return _public_command_list() + [
         BotCommand("newbill", "Open a new billing cycle"),
         BotCommand("setreading", "Set any room's reading"),
         BotCommand("setpeople", "Set a room's headcount"),
         BotCommand("status", "Show who has submitted"),
+        BotCommand("people", "List registered people"),
+        BotCommand("removeuser", "Remove a roommate"),
+        BotCommand("admins", "List / manage admins"),
         BotCommand("preview", "Preview everyone's amount"),
         BotCommand("send", "Send results to everyone"),
     ]
-    for admin_id in _admin_ids():
+
+
+async def _refresh_commands_for(context, uid):
+    """Re-scope a single user's "/" menu after their admin role changes."""
+    try:
+        menu = _admin_command_list() if STORE.is_admin(uid) else _public_command_list()
+        await context.bot.set_my_commands(menu, scope=BotCommandScopeChat(chat_id=uid))
+    except Exception as e:  # non-fatal — menu is a convenience
+        log.warning("Could not refresh command menu for %s: %s", uid, e)
+
+
+async def _post_init(app):
+    """Populate the Telegram "/" command menu (dropdown).
+
+    Everyone sees the registration + reading commands; admins additionally see
+    the management commands (scoped to each admin's private chat).
+    """
+    await app.bot.set_my_commands(_public_command_list())
+    for admin_id in STORE.list_admins():
         try:
-            await app.bot.set_my_commands(admin_cmds, scope=BotCommandScopeChat(chat_id=admin_id))
+            await app.bot.set_my_commands(_admin_command_list(), scope=BotCommandScopeChat(chat_id=admin_id))
         except Exception as e:  # non-fatal — menu is a convenience
             log.warning("Could not set admin command menu for %s: %s", admin_id, e)
+
+
+async def cmd_people(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    users = STORE.all_users()
+    admins = set(STORE.list_admins())
+    if not users:
+        await update.message.reply_text("No one is registered yet.")
+        return
+    lines = ["*Registered people*"]
+    for room in CONFIG["rooms"]:
+        lines.append(f"*{room}*:")
+        members = [u for u in users if u["room"] == room]
+        for u in members:
+            tag = " 👑admin" if u["id"] in admins else ""
+            lines.append(f"  • {u['name']} (id {u['id']}){tag}")
+        if not members:
+            lines.append("  (nobody)")
+    unreg = [a for a in admins if a not in {u["id"] for u in users}]
+    if unreg:
+        lines.append("Admins not registered to a room: " + ", ".join(str(a) for a in unreg))
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+
+
+async def cmd_removeuser(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    if not context.args:
+        await update.message.reply_text("Usage: /removeuser <name or id>  (see /people)")
+        return
+    target = " ".join(context.args)
+    removed, status = STORE.remove_user(target)
+    if status == "removed":
+        await update.message.reply_text(
+            f"🗑 Removed {removed['name']} (id {removed['id']}) from {removed['room']}."
+        )
+    elif status == "ambiguous":
+        await update.message.reply_text(
+            f"More than one person matches '{target}'. Use their numeric id (see /people)."
+        )
+    else:
+        await update.message.reply_text(f"No registered user matches '{target}'. See /people.")
+
+
+async def cmd_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    name_by_id = {u["id"]: u["name"] for u in STORE.all_users()}
+    lines = ["*Admins*"]
+    for a in STORE.list_admins():
+        lines.append(f"  • {name_by_id.get(a, '(not registered)')} — id {a}")
+    lines.append("\nAdd: `/addadmin <id>`  •  Remove: `/removeadmin <id>`  •  Step down: `/stepdown`")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+
+
+async def cmd_addadmin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    if not context.args:
+        await update.message.reply_text(
+            "Usage: /addadmin <numeric id>  (they get their id from @userinfobot)"
+        )
+        return
+    try:
+        uid = int(context.args[0])
+    except ValueError:
+        await update.message.reply_text("That's not a numeric id. Ask them to message @userinfobot.")
+        return
+    added = STORE.add_admin(uid)
+    await _refresh_commands_for(context, uid)
+    await update.message.reply_text(
+        f"✅ {uid} is now an admin." if added else f"{uid} is already an admin."
+    )
+
+
+async def _do_remove_admin(update, context, uid):
+    ok, reason = STORE.remove_admin(uid)
+    if ok:
+        await _refresh_commands_for(context, uid)
+        who = "You are" if uid == update.effective_user.id else f"{uid} is"
+        await update.message.reply_text(f"✅ {who} now a normal user (admin removed).")
+    elif reason == "last admin":
+        await update.message.reply_text(
+            "⚠️ Can't remove the last admin — add another with /addadmin first."
+        )
+    else:
+        await update.message.reply_text(f"{uid} is not an admin.")
+
+
+async def cmd_removeadmin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    if not context.args:
+        await update.message.reply_text("Usage: /removeadmin <id>  (or /stepdown to remove yourself)")
+        return
+    arg = context.args[0]
+    if arg.lower() == "me":
+        uid = update.effective_user.id
+    else:
+        try:
+            uid = int(arg)
+        except ValueError:
+            await update.message.reply_text("That's not a numeric id (or 'me').")
+            return
+    await _do_remove_admin(update, context, uid)
+
+
+async def cmd_stepdown(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    await _do_remove_admin(update, context, update.effective_user.id)
 
 
 def build_application():
@@ -378,6 +510,12 @@ def build_application():
     app.add_handler(CommandHandler("setpeople", cmd_setpeople))
     app.add_handler(CommandHandler("preview", cmd_preview))
     app.add_handler(CommandHandler("send", cmd_send))
+    app.add_handler(CommandHandler("people", cmd_people))
+    app.add_handler(CommandHandler("removeuser", cmd_removeuser))
+    app.add_handler(CommandHandler("admins", cmd_admins))
+    app.add_handler(CommandHandler("addadmin", cmd_addadmin))
+    app.add_handler(CommandHandler("removeadmin", cmd_removeadmin))
+    app.add_handler(CommandHandler("stepdown", cmd_stepdown))
     # Short per-room reading commands (open to everyone): /br, /sr1, /sr2, ...
     for cmd, room in CONFIG.get("room_commands", {}).items():
         app.add_handler(CommandHandler(cmd, _make_room_reading_handler(cmd, room)))

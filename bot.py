@@ -1,7 +1,8 @@
 """Telegram bill bot — long-polling entry point.
 
 Run: python bot.py   (or pythonw bot.py for hidden auto-start)
-Roommates: /start -> pick room -> /reading <number> in the group.
+Roommates: /start -> pick room. Submit a reading with /reading <n> (your own
+room) or the short per-room commands /br <n>, /sr1 <n>, /sr2 <n> (anyone).
 Admin (DM): /newbill, forward the TNB PDF, /status, /setreading, /setpeople, /preview, /send.
 """
 import json
@@ -10,7 +11,13 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import (
+    BotCommand,
+    BotCommandScopeChat,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Update,
+)
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -112,6 +119,27 @@ async def cmd_reading(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     STORE.record_reading(room, value, user.full_name)
     await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({user.full_name}).")
+
+
+def _make_room_reading_handler(cmd, room):
+    """Build an open-to-everyone handler for a short per-room command (/br, /sr1...)."""
+    async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not STORE.cycle().get("open"):
+            await update.message.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
+            return
+        if not context.args:
+            await update.message.reply_text(f"Usage: /{cmd} 3448.1")
+            return
+        try:
+            value = float(context.args[0])
+        except ValueError:
+            await update.message.reply_text(f"That doesn't look like a number. Example: /{cmd} 3448.1")
+            return
+        by = update.effective_user.full_name
+        STORE.record_reading(room, value, by)
+        await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({by}).")
+
+    return handler
 
 
 async def cmd_setreading(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -298,10 +326,39 @@ async def cmd_send(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(report))
 
 
+async def _post_init(app):
+    """Populate the Telegram "/" command menu (dropdown).
+
+    Everyone sees the registration + reading commands; the admin additionally
+    sees the management commands (scoped to the admin's private chat).
+    """
+    room_cmds = CONFIG.get("room_commands", {})
+    public = [BotCommand("start", "Register which room you live in")]
+    for cmd, room in room_cmds.items():
+        public.append(BotCommand(cmd, f"Submit {room} meter reading"))
+    public.append(BotCommand("reading", "Submit your own room's reading"))
+    await app.bot.set_my_commands(public)
+
+    admin_id = CONFIG.get("admin_user_id")
+    if admin_id:
+        admin_cmds = public + [
+            BotCommand("newbill", "Open a new billing cycle"),
+            BotCommand("setreading", "Set any room's reading"),
+            BotCommand("setpeople", "Set a room's headcount"),
+            BotCommand("status", "Show who has submitted"),
+            BotCommand("preview", "Preview everyone's amount"),
+            BotCommand("send", "Send results to everyone"),
+        ]
+        try:
+            await app.bot.set_my_commands(admin_cmds, scope=BotCommandScopeChat(chat_id=admin_id))
+        except Exception as e:  # non-fatal — menu is a convenience
+            log.warning("Could not set admin command menu: %s", e)
+
+
 def build_application():
     load_dotenv()
     token = os.environ["TELEGRAM_BOT_TOKEN"]
-    app = Application.builder().token(token).build()
+    app = Application.builder().token(token).post_init(_post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CallbackQueryHandler(on_room_chosen, pattern=r"^room:"))
     app.add_handler(CommandHandler("newbill", cmd_newbill))
@@ -312,6 +369,9 @@ def build_application():
     app.add_handler(CommandHandler("setpeople", cmd_setpeople))
     app.add_handler(CommandHandler("preview", cmd_preview))
     app.add_handler(CommandHandler("send", cmd_send))
+    # Short per-room reading commands (open to everyone): /br, /sr1, /sr2, ...
+    for cmd, room in CONFIG.get("room_commands", {}).items():
+        app.add_handler(CommandHandler(cmd, _make_room_reading_handler(cmd, room)))
     return app
 
 

@@ -1,5 +1,6 @@
 {
   "rooms": ["Big Room", "Single Room", "Small Room"],
+  "room_commands": { "br": "Big Room", "sr1": "Single Room", "sr2": "Small Room" },
   "admin_user_id": 0,
   "telegram": {
     "group_chat_id": 0,

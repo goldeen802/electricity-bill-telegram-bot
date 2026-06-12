@@ -8,6 +8,7 @@ Admin (DM): /newbill, forward the TNB PDF, /status, /headcount, /people, /previe
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -216,23 +217,41 @@ async def cmd_reading(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({user.full_name}).")
 
 
+def _extract_room_readings(text):
+    """Find every '/cmd <number>' in a message and map to (room, value).
+
+    Lets one message set several rooms at once, e.g. '/br 3687, /sr1 1779'.
+    Tolerates an @botname suffix (groups) and assorted separators.
+    """
+    found = []
+    for cmd, room in CONFIG.get("room_commands", {}).items():
+        m = re.search(
+            r"/" + re.escape(cmd) + r"(?:@\w+)?[\s:=,-]*(\d+(?:\.\d+)?)",
+            text or "",
+            re.IGNORECASE,
+        )
+        if m:
+            found.append((room, float(m.group(1))))
+    return found
+
+
 def _make_room_reading_handler(cmd, room):
-    """Build an open-to-everyone handler for a short per-room command (/br, /sr1...)."""
+    """Build an open-to-everyone handler for a short per-room command (/br, /sr1...).
+    The handler parses the WHOLE message, so several rooms can be set in one text."""
     async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not STORE.cycle().get("open"):
             await update.message.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
             return
-        if not context.args:
-            await _ask_for_reading(update, room)  # tapped from the "/" menu
-            return
-        try:
-            value = float(context.args[0])
-        except ValueError:
-            await update.message.reply_text(f"That doesn't look like a number. Example: /{cmd} 3448.1")
+        found = _extract_room_readings(update.message.text)
+        if not found:
+            await _ask_for_reading(update, room)  # tapped from the "/" menu, no number
             return
         by = update.effective_user.full_name
-        _record_reading(room, value, by)
-        await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({by}).")
+        lines = []
+        for rm, value in found:
+            _record_reading(rm, value, by)
+            lines.append(f"✅ {rm}: {value:g} kWh")
+        await update.message.reply_text("\n".join(lines) + f"\n(recorded by {by})")
 
     return handler
 
@@ -341,21 +360,36 @@ def _current_split():
     return split_doc, None
 
 
+def _resolve_room(token):
+    """Match a room by its short command key (br/sr1/sr2, any case) or full name."""
+    t = (token or "").strip().lower()
+    for cmd, room in CONFIG.get("room_commands", {}).items():
+        if t == cmd.lower():
+            return room
+    for room in CONFIG["rooms"]:
+        if t == room.lower():
+            return room
+    return None
+
+
 async def cmd_headcount(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin: set how many people a room's charge is split between, this cycle."""
+    """Admin: set how many people a room's charge is split between, this cycle.
+
+    Accepts the short key or the full name: /headcount sr1 3  or  /headcount Small Room 3
+    """
     if not is_admin(update.effective_user.id):
         return
-    # Usage: /headcount Big Room 3   (room may contain spaces; last token is the count)
     if len(context.args) < 2:
-        await update.message.reply_text("Usage: /headcount <Room Name> <number of people>")
+        await update.message.reply_text("Usage: /headcount sr1 3   (or: /headcount Small Room 3)")
         return
     count = context.args[-1]
-    room = " ".join(context.args[:-1])
-    if room not in CONFIG["rooms"]:
-        await update.message.reply_text(f"Unknown room '{room}'. Rooms: {', '.join(CONFIG['rooms'])}")
+    room = _resolve_room(" ".join(context.args[:-1]))
+    if room is None:
+        keys = ", ".join(CONFIG.get("room_commands", {}).keys())
+        await update.message.reply_text(f"Unknown room. Use one of: {keys} (or the full room name).")
         return
     if not count.isdigit():
-        await update.message.reply_text("The number of people must be a whole number, e.g. /headcount Big Room 3")
+        await update.message.reply_text("The number of people must be a whole number, e.g. /headcount sr1 3")
         return
     STORE.set_people_override(room, int(count))
     await update.message.reply_text(f"✅ {room} will be split between {count} people this cycle.")

@@ -69,15 +69,41 @@ def is_admin(user_id):
     return STORE.is_admin(user_id)
 
 
+def _room_buttons():
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton(room, callback_data=f"room:{room}")] for room in CONFIG["rooms"]]
+    )
+
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    buttons = [
-        [InlineKeyboardButton(room, callback_data=f"room:{room}")]
-        for room in CONFIG["rooms"]
-    ]
+    chat = update.effective_chat
+
+    # In a group: Telegram forbids the bot from DMing someone until they have
+    # opened it privately. So send a one-tap link into the private chat, where
+    # the real setup (room pick) happens.
+    if chat.type in ("group", "supergroup"):
+        username = context.bot.username or (await context.bot.get_me()).username
+        url = f"https://t.me/{username}?start=setup"
+        await update.message.reply_text(
+            f"👋 Hi {update.effective_user.first_name}! To get your electricity bill, "
+            "set me up once in a private chat (Telegram won't let me message you "
+            "until you do).\n\n"
+            "*Two quick steps:*\n"
+            "1️⃣ Tap the button below and press *Start*.\n"
+            "2️⃣ Pick your room.\n\n"
+            "That's it — after that you'll get your share here automatically.",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("👉 Tap here to set up", url=url)]]
+            ),
+            parse_mode="Markdown",
+        )
+        return
+
+    # In a private chat: delivery is already unlocked — register the room.
     await update.message.reply_text(
-        "Welcome! Tap the room you live in so I know who to bill and where to "
-        "send your share:",
-        reply_markup=InlineKeyboardMarkup(buttons),
+        "Welcome! 🏠 Tap the room you live in. After that you're all set — I'll "
+        "send your share here each month.",
+        reply_markup=_room_buttons(),
     )
 
 
@@ -88,9 +114,9 @@ async def on_room_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = query.from_user
     STORE.register(user.id, user.full_name, room)
     await query.edit_message_text(
-        f"Got it, {user.full_name} — you're registered to *{room}*.\n"
-        f"Each month, send your meter reading here or in the group with "
-        f"`/reading <number>`.",
+        f"✅ All set, {user.full_name} — you're registered to *{room}*.\n\n"
+        "Each month, submit your meter reading in the group with /br, /sr1 or "
+        "/sr2 (tap it, then type the number). I'll send your bill right here. 👍",
         parse_mode="Markdown",
     )
 

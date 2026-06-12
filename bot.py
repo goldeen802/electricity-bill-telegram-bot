@@ -112,6 +112,19 @@ async def cmd_newbill(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+async def cmd_chatid(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin helper: report the current chat's numeric id (for group setup)."""
+    if not is_admin(update.effective_user.id):
+        return
+    chat = update.effective_chat
+    await update.message.reply_text(
+        f"This chat's id is: `{chat.id}`\n"
+        "If this is your bill group, copy it into config.json as "
+        "`telegram.group_chat_id`, then restart the bot.",
+        parse_mode="Markdown",
+    )
+
+
 # Marker placed in every reading prompt so the reply handler can recognise its
 # own ForceReply prompts (and read the room name back out of them).
 READING_PROMPT_TAG = "🔢"
@@ -493,6 +506,7 @@ def build_application():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CallbackQueryHandler(on_room_chosen, pattern=r"^room:"))
     app.add_handler(CommandHandler("newbill", cmd_newbill))
+    app.add_handler(CommandHandler("chatid", cmd_chatid))
     app.add_handler(CommandHandler("reading", cmd_reading))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(MessageHandler(filters.Document.PDF, on_pdf))

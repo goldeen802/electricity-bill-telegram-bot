@@ -8,15 +8,16 @@ Only the one PC that hosts the bot needs Python.
 
 ## Monthly routine (all from your phone)
 
-1. DM the bot `/newbill`.
-2. Forward the TNB bill PDF to the bot.
+1. `/newbill` — announces the new cycle in the group.
+2. Forward the TNB bill PDF to the bot (before or after `/newbill` — either works).
 3. Roommates submit their meter reading in the group (see "Submitting readings").
    Check progress anytime with `/status`.
-4. DM `/preview` to see everyone's amount.
-5. DM `/send`. Each person gets their amount + the payment QR. Done.
+4. `/preview` — see everyone's amount.
+5. `/send` — each person gets their amount + the payment QR. Done.
 
 The bot also writes the month into `House Fund.xlsm` so you can open it and
-check the history anytime.
+check the history anytime. Each month uses only the PDF you forward that month —
+last month's bill is never reused.
 
 ## Submitting readings
 
@@ -26,29 +27,37 @@ sending it again.
 
 Two easy ways:
 - **Tap** `/br`, `/sr1`, or `/sr2` from the "/" menu. The bot opens your
-  keyboard asking for the number — type `3448.1` and send. That's it.
+  keyboard asking for the number — type `3448.1` and send.
 - **Or type it in one go:** `/sr1 3448.1`. A registered roommate can also use
   `/reading 3448.1` for their own room.
 
 You (the admin) key in a room the same way — just use `/br` / `/sr1` / `/sr2`.
 
+## Joining — `/start`
+
+A roommate sends **`/start` in the group**. The bot replies with a one‑tap
+button that opens its private chat; they press **Start** there and pick their
+room. That single flow does both required things: it lets the bot DM them their
+bill (Telegram blocks DMs until a user opens the bot privately) and registers
+their room. They only ever do this once.
+
 ## Commands
 
 Everyone:
-- `/start` — register which room you live in (needed so the bot can DM you).
+- `/start` — join: opens setup and registers your room.
 - `/br` `/sr1` `/sr2` — submit a room's reading (tap, then type the number).
 - `/reading` — submit your own registered room's reading.
 
-Admin only (in a DM with the bot):
-- `/newbill` — open a new billing cycle (announces in the group if one is set).
+Admin (these appear in your "/" menu both in your DM and inside the group):
+- `/newbill` — open a new cycle and announce it in the group.
 - *(forward the TNB PDF)* — the bot reads the total and kWh from it.
 - `/status` — see who has submitted and the headcounts in use.
 - `/headcount <Room> <number>` — set how many people split a room this cycle
-  (type it; it's intentionally not in the tap menu).
+  (type it; intentionally not in the tap menu).
 - `/people` — manage people and admins with tap buttons (see below).
 - `/preview` — see everyone's amount before sending.
 - `/send` — DM each person their amount + QR, write the ledger, close the cycle.
-- `/chatid` — show the current chat's id (used once when setting up a group).
+- `/chatid` — show the current chat's id (used once when setting up the group).
 
 ## Managing people and admins — `/people`
 
@@ -59,9 +68,16 @@ with two tap buttons per person:
   yourself a normal user, tap your own ⬇️ Unadmin.
 - **🗑 `<name>`** — remove that person completely (registration **and** admin).
 
-The bot refuses to remove the **last** admin (whether by ⬇️ Unadmin or 🗑), so
-nobody can get locked out. This is the only place you manage admins — no config
-editing needed once the bot has run the first time.
+The bot refuses to remove the **last** admin (by either button), so nobody gets
+locked out. This is the only place you manage admins — no config editing needed
+once the bot has run the first time.
+
+## Where things are visible
+
+- `/preview` and `/status` print in the group, so **all members see the amount
+  breakdown** (this is intentional — transparent splitting).
+- The actual **payment message + QR from `/send` is a private DM** to each
+  person, never posted in the group.
 
 ## Headcount (people per room)
 
@@ -73,35 +89,27 @@ where that number came from:
 
 ## First-time setup with a Telegram group
 
-1. **Create the bot:** in Telegram, message **@BotFather** → `/newbot` → choose a
-   name and a username ending in `bot` → copy the token.
+1. **Create the bot:** message **@BotFather** → `/newbot` → choose a name and a
+   username ending in `bot` → copy the token.
 2. **Add the token:** copy `.env.example` to `.env` and paste the token after
    `TELEGRAM_BOT_TOKEN=`.
 3. **Make yourself admin:** message **@userinfobot** to get your numeric id, and
    put it in `config.json` as `admin_user_ids` (a list, e.g. `[5641818296]`).
-4. **Install Python 3.11+** from python.org on the host PC (ticking "Add to PATH"
-   is nice but not required).
-5. **Start the bot** once to test: run `python bot.py` (later, `setup.bat` makes
-   it run hidden automatically — see "Running it").
-6. **Create the Telegram group**, then **add your bot to it** (group → Add
-   members → search your bot's username).
+4. **Install Python 3.11+** from python.org on the host PC ("Add to PATH" is
+   nice but not required).
+5. **Start the bot** to test: `python bot.py` (later, `setup.bat` makes it run
+   hidden automatically — see "Running it").
+6. **Create the Telegram group** and **add your bot** to it.
 7. **Get the group id:** in the group, send `/chatid`. The bot replies with the
    id (a negative number). Put it in `config.json` as `telegram.group_chat_id`,
-   then restart the bot. (Now `/newbill` will announce in the group.)
-8. **Everyone registers once:** each roommate opens a **private chat** with the
-   bot and sends `/start`, then taps their room. This is required — the bot can
-   only DM someone their bill after they've started it once.
+   then **restart the bot**. Now `/newbill` announces in the group and your admin
+   commands appear in the group's "/" menu.
+8. **Roommates join:** each one sends `/start` in the group and follows the
+   one‑tap setup (opens the bot privately, presses Start, picks their room).
 
-That's it. From then on, roommates submit readings in the group with
-`/br` / `/sr1` / `/sr2`, and you run `/newbill` → forward PDF → `/preview` →
-`/send`.
-
-Notes:
-- Keep the bot's privacy mode **on** (BotFather default). The bot still receives
-  commands and replies to its own prompts, so readings work in the group, but it
-  ignores all normal chatter.
-- Do admin actions (`/preview`, `/send`, `/people`) in your **DM** with the bot
-  for privacy; roommates use the **group** for readings.
+Keep the bot's privacy mode **on** (BotFather default): it still gets commands
+and replies to its own prompts, so readings work in the group, but it ignores
+normal chatter.
 
 ## Running it
 

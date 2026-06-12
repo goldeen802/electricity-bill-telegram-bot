@@ -6,6 +6,37 @@ share on Telegram. No WhatsApp, no manual sending, no Excel popups.
 **Roommates only need the Telegram app on their phone** — nothing to install.
 Only the one PC that hosts the bot needs Python.
 
+## Demo
+
+A typical month, driven entirely from Telegram:
+
+```text
+Admin:                 /newbill
+Bot → group:           📢 New electricity bill is open!
+                       Submit your room's current meter reading:
+                       • Big Room → /br   • Single Room → /sr1   • Small Room → /sr2
+Admin (in DM):         «forwards the TNB bill PDF»
+Bot → admin:           📄 Bill read: RM 520.05 for 1056 kWh
+Roommate:              /sr1 1779
+Bot → group:           ✅ Single Room: 1779 kWh recorded (Alice)
+Admin:                 /preview
+Bot:                   rate RM 0.4925/kWh
+                       Big Room    RM 16.42/person
+                       Single Room RM 39.40/person
+                       Small Room  RM 18.06/person
+Admin:                 /send
+Bot → each person (DM): Hi! This month: RM 50 (house fund) + RM 16.42 (aircon)
+                        = RM 66.42  [+ Maybank QR image]
+Bot → admin:           ✅ Sent to 5 people; ledger updated; cycle closed.
+```
+
+<!-- Screenshots: capture the shots in docs/images/SHOTLIST.md, save them in
+docs/images/, then uncomment these:
+![Joining the bot](docs/images/01-start.png)
+![Preview of the split](docs/images/02-preview.png)
+![A roommate's bill DM](docs/images/03-bill-dm.png)
+-->
+
 ## Monthly routine (all from your phone)
 
 1. `/newbill` — announces the new cycle in the group.

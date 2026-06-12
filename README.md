@@ -164,9 +164,34 @@ both the scraper and the sender, and parsing free-typed readings was error-prone
   workbook via `openpyxl` (no Excel install, no COM).
 
 The original WhatsApp version is preserved at the **`legacy-whatsapp`** git tag.
-Design spec and build plan live in `docs/superpowers/`.
+
+## How this was built — AI-orchestrated development
+
+This project was built with **Claude (Claude Code), under human orchestration** —
+I directed the requirements, decisions, and verification while the agent did the
+implementation. It follows the **Superpowers** skill workflow end to end, and the
+artifacts of that process are committed in `docs/superpowers/`:
+
+- **Brainstorming** — I drove an interactive design exploration of the real
+  trade-offs (WhatsApp Cloud API vs Telegram vs a web app; keeping the Excel
+  macro vs porting to Python; privacy-mode vs free-text parsing). Output: the
+  design spec in `docs/superpowers/specs/`.
+- **Writing plans** — the agreed design became a detailed, test-driven build
+  plan in `docs/superpowers/plans/`, decomposed into small, independently
+  verifiable tasks.
+- **Subagent-driven development** — each task was implemented by a fresh agent
+  and passed spec-compliance and code-quality review gates before the next. The
+  highest-risk piece — porting the bill calculation out of an Excel VBA macro —
+  was gated by a **parity test** asserting the Python output matches the original
+  spreadsheet to the cent.
+
+The human role throughout was direction, decision-making, and sign-off at each
+gate — a demonstration of harnessing AI coding tools to ship robust, tested
+software quickly.
 
 ## Files
+
+
 
 - `bot.py` — the bot (runs automatically; you never start it by hand).
 - `calc.py` — the split math (bill / total kWh x each room's usage).

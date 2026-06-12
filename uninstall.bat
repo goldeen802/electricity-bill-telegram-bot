@@ -1,7 +1,9 @@
 @echo off
-REM Remove the auto-start task and stop the running bot.
-schtasks /Delete /TN "TelegramBillBot" /F
+REM Turn off auto-start and stop the running bot. No admin needed.
+del "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\TelegramBillBot.vbs" >nul 2>&1
+REM Also remove any leftover scheduled task from older setups (ignore errors).
+schtasks /Delete /TN "TelegramBillBot" /F >nul 2>&1
 taskkill /IM pythonw.exe /F >nul 2>&1
-echo Removed auto-start task and stopped the bot.
+echo Auto-start removed and the bot stopped.
 echo.
 pause

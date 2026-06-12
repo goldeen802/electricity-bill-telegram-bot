@@ -146,14 +146,17 @@ normal chatter.
 
 ## Running it
 
-The bot runs hidden in the background and starts itself every time you log in
-(set up via `setup.bat`). You never start it by hand. It uses very little
-memory (~50 MB) and negligible battery, and shows no window. If your PC is off
-when someone submits, Telegram holds the message for ~24h and the bot catches
-up when the PC is next on.
+The bot runs hidden in the background and starts itself every time you log in.
+You never start it by hand. It uses very little memory (~50 MB) and negligible
+battery, and shows no window. If your PC is off when someone submits, Telegram
+holds the message for ~24h and the bot catches up when the PC is next on.
 
-- To set it up the first time, or after moving the folder: run `setup.bat`.
-- To stop it and remove auto-start: run `uninstall.bat`.
+Setup is **double-click, no administrator rights needed** — `setup.bat` installs
+the dependencies and drops a small launcher into your Windows **Startup folder**
+so the bot auto-starts at login.
+
+- To set it up the first time, or after moving the folder: double-click `setup.bat`.
+- To stop it and remove auto-start: double-click `uninstall.bat`.
 
 ## Handing this over to the next person
 

@@ -65,7 +65,7 @@ def append_cycle(cfg, readings, total_kwh, bill_amount, split, when=None):
             out_row = cfg["hf_out_start_row"]
         hf.cell(out_row, cfg["hf_out_date_col"]).value = when
         hf.cell(out_row, cfg["hf_out_date_col"]).number_format = "dd/mm/yyyy"
-        hf.cell(out_row, cfg["hf_out_amount_col"]).value = split["hf_part"]
+        hf.cell(out_row, cfg["hf_out_amount_col"]).value = round(split["hf_part"], 2)
         hf.cell(out_row, cfg["hf_out_remark_col"]).value = cfg["hf_out_remark"]
 
     wb.save(cfg["workbook_path"])

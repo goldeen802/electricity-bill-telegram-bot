@@ -142,13 +142,22 @@ async def cmd_newbill(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cur = STORE.cycle()
     keep = bool(cur.get("open") and cur.get("bill"))
     STORE.open_cycle(keep_bill=keep)
+    pdf_hint = (
+        "📄 Cycle opened. Forward the TNB bill PDF to me HERE in this private "
+        "chat when ready — a PDF sent in the group can't reach me (Telegram "
+        "hides group messages from bots)."
+    )
     gid = _group_id()
     if gid:
         await context.bot.send_message(chat_id=gid, text=_announcement_text())
-        if update.effective_chat.id != gid:
-            await update.message.reply_text("✅ New cycle opened — announced in the group.")
+        # Privately remind the admin who triggered it where the PDF must go.
+        try:
+            await context.bot.send_message(chat_id=update.effective_user.id, text=pdf_hint)
+        except Exception:  # admin hasn't opened a DM with the bot
+            if update.effective_chat.id != gid:
+                await update.message.reply_text("✅ New cycle opened — announced in the group.")
     else:
-        await update.message.reply_text(_announcement_text())
+        await update.message.reply_text(_announcement_text() + "\n\n" + pdf_hint)
 
 
 async def cmd_chatid(update: Update, context: ContextTypes.DEFAULT_TYPE):

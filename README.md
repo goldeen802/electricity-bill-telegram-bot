@@ -9,7 +9,9 @@ Only the one PC that hosts the bot needs Python.
 ## Monthly routine (all from your phone)
 
 1. `/newbill` — announces the new cycle in the group.
-2. Forward the TNB bill PDF to the bot (before or after `/newbill` — either works).
+2. Forward the TNB bill PDF to the bot **in your private chat with it** (before
+   or after `/newbill` — either works). A PDF sent in the *group* won't reach
+   the bot (Telegram hides group messages from bots).
 3. Roommates submit their meter reading in the group (see "Submitting readings").
    Check progress anytime with `/status`.
 4. `/preview` — see everyone's amount.

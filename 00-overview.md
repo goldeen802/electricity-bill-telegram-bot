@@ -3,151 +3,153 @@
 ## Goal
 
 Automate splitting a shared electricity bill among room occupants:
-read the bill (PDF) and the **typed kWh readings** from a WhatsApp
-group, compute each person's share via an existing Excel macro, and
-send the result back.
+read the bill (forwarded as a PDF to a Telegram bot) and the **meter
+readings** submitted via Telegram commands, compute each person's
+share, write it to the Excel ledger, and DM each person their amount.
 
-**Success for the whole project:** running `python run.py` produces a
-correct per-room message file, with zero manual data entry.
+**Success for the whole project:** the Telegram bot collects readings,
+parses the bill, computes the split, writes the ledger, and sends each
+person their payment message — with zero manual data entry or Excel
+popups.
 
 ---
 
 ## Design principle — files as interfaces
 
-Each part is a separate script. Parts do **not** call each other in
-memory. They communicate **only through files on disk**:
+Each module is a separate script with a focused job. Modules communicate
+through small, well-defined data structures (and the on-disk store /
+ledger), not by reaching into each other's internals.
 
-- A part's input = files written by the previous part.
-- A part's output = files the next part reads.
-
-Consequence: **any part runs alone** if you place its input files in the
-right folder. You can test Part 4 without ever touching WhatsApp by
-hand-writing a `bill.json` and `readings.json`.
+Consequence: **any module can be tested alone** with hand-written
+inputs — e.g. you can test `calc.py` or `ledger.py` without ever
+touching Telegram.
 
 ---
 
 ## Data flow
 
 ```
-config.json  ──────────────┐ (shared by all parts)
+config.json  ──────────────┐ (shared by all modules)
                             ▼
-Part 1  WhatsApp Scraper  ──>  data/raw/<files>  +  data/raw/manifest.json
-                            │
-              ┌─────────────┴─────────────┐
-              ▼                           ▼
-Part 2  Bill Parser             Part 3  Reading Extractor
-  ──> data/parsed/bill.json       ──> data/parsed/readings.json
-              └─────────────┬─────────────┘
-                            ▼
-Part 4  Excel Writer + Macro  ──>  data/parsed/split.json
-                            ▼
-Part 5  Message Generator  ──>  data/output/messages.json  (+ optional send)
+Telegram bot (bot.py)
+  - /newbill            -> store.py starts a new billing cycle
+  - forwarded TNB PDF   -> bill_parser.py  -> bill total + per-room kWh
+  - /reading, /br,
+    /sr1, /sr2,
+    /setreading         -> store.py records each room's meter reading
+              │
+              ▼
+calc.py  ──>  each room's share of the bill (bill / total kWh x room's usage)
+              │
+              ▼
+ledger.py (openpyxl)  ──>  writes the month's row into House Fund.xlsm
+              │
+              ▼
+message_generator.py  ──>  per-person payment message + QR
+              │
+              ▼
+Telegram Bot API  ──>  /send DMs each person their message
 ```
-
-Parts 2 and 3 are independent of each other — both only need Part 1's
-output. Part 4 needs both. Part 5 needs Part 4.
 
 ---
 
 ## Folder structure
 
 ```
-electric-bill-automation/
-├── config.json            # shared settings (see below)
-├── .env                   # optional — only if bills are scanned PDFs
-├── run.py                 # runs all 5 parts in order
-├── whatsapp_scraper.py    # Part 1
-├── bill_parser.py         # Part 2
-├── reading_extractor.py   # Part 3
-├── excel_writer.py        # Part 4
-├── message_generator.py   # Part 5
-├── requirements.txt
-└── data/
-    ├── raw/               # downloaded PDFs + manifest.json (incl. text messages)
-    ├── parsed/            # bill.json, readings.json, split.json
-    └── output/            # messages.json
+Electricity-Bill-Splitter/
+├── config.json            # private settings (not in git)
+├── config.example.json    # shareable template
+├── .env                    # TELEGRAM_BOT_TOKEN
+├── bot.py                 # Telegram bot — commands, conversation flow
+├── store.py                # current cycle state (readings, registrations)
+├── bill_parser.py          # parses the forwarded TNB PDF
+├── calc.py                  # split math
+├── ledger.py                # writes the month's row into House Fund.xlsm
+├── message_generator.py     # builds each person's payment message
+├── start_bot.vbs / setup.bat / uninstall.bat   # hidden auto-start
+├── House Fund.xlsm          # running ledger (private, not in git)
+└── requirements.txt
 ```
 
 ---
 
 ## Shared config — `config.json`
 
-The only file the next person should need to edit.
+The only file the next person should need to edit. See
+`config.example.json` for the shareable template:
 
 ```json
 {
-  "whatsapp_group_name": "Apartment Electric Bill",
-  "rooms": ["Big Room", "Middle Room", "Small Room"],
-  "sender_to_room": {
-    "Alice Tan": "Big Room",
-    "Bob Lee":   "Middle Room",
-    "Charlie":   "Small Room"
+  "rooms": ["Big Room", "Single Room", "Small Room"],
+  "room_commands": { "br": "Big Room", "sr1": "Single Room", "sr2": "Small Room" },
+  "admin_user_id": 0,
+  "telegram": {
+    "group_chat_id": 0,
+    "reading_prompt": "Reply with your room's current meter reading (a number, e.g. 3448.1)."
   },
-  "room_keywords": {
-    "Big Room":    ["big room", "big", "master"],
-    "Middle Room": ["middle room", "middle", "mid"],
-    "Small Room":  ["small room", "small"]
-  },
-  "paths": {
-    "raw":    "data/raw",
-    "parsed": "data/parsed",
-    "output": "data/output"
-  },
-  "excel": {
+  "room_people": { "Big Room": 3, "Single Room": 1, "Small Room": 3 },
+  "ledger": {
     "workbook_path": "House Fund.xlsm",
-    "input_cells": { "total_bill": "B2", "readings_start": "B5" },
-    "macro_name": "CalculateSplit",
-    "output_range": "D5:D10"
+    "reading_sheet": "AC kWh reading"
+  },
+  "messaging": {
+    "house_fund_amount": 50,
+    "qr_image_path": "assets/maybank_qr.jpeg",
+    "message_template": "..."
   }
 }
 ```
 
-- `sender_to_room` — WhatsApp display name → room (fallback signal).
-- `room_keywords` — words a person might type to name a room directly
-  (primary signal). Used by Part 3 to resolve which room a reading is
-  for. See Part 3 for the resolution logic.
+- `room_commands` — maps the short per-room Telegram commands
+  (`/br`, `/sr1`, `/sr2`) to room names.
+- `room_people` — fallback headcount per room, used when nobody has
+  registered or set an override for the current cycle.
+- `admin_user_id` — the Telegram numeric id allowed to run admin
+  commands (`/newbill`, `/setreading`, `/setpeople`, `/send`, etc).
 
 ---
 
 ## Tech stack
 
-| Part | Library | Needs internet? | Needs API key? |
-|------|---------|-----------------|----------------|
-| 1 WhatsApp scraper | playwright | yes (WhatsApp Web) | no |
-| 2 Bill parser | pdfplumber | no | no |
-| 3 Reading extractor | standard library only | no | no |
-| 4 Excel writer | openpyxl + xlwings | no | no |
-| 5 Message generator | playwright (send only) | yes (send only) | no |
+| Module | Library | Needs internet? | Needs API key? |
+|--------|---------|-----------------|----------------|
+| Telegram bot (bot.py) | python-telegram-bot | yes (Telegram Bot API) | no |
+| Bill parser | pdfplumber | no | no |
+| Split calc | standard library only | no | no |
+| Ledger writer | openpyxl | no | no |
+| Message generator | standard library only | no | no |
 
 ---
 
 ## Cost & handoff
 
-- With readings typed as text, **no part calls a paid API.** The
-  project is effectively **free to run** and needs **no Anthropic API
-  key and no Claude subscription.**
+- **No part calls a paid API.** The project is effectively **free to
+  run** and needs **no Anthropic API key and no Claude subscription** —
+  only a free Telegram bot token from @BotFather.
 - The only thing that would reintroduce a cost is if the bill PDF is a
-  scanned image (not text) — Part 2 then needs a vision fallback. Check
-  your real bills; if they are normal text PDFs, ignore this.
+  scanned image (not text) — `bill_parser.py` then needs a vision
+  fallback. Check your real bills; if they are normal text PDFs, ignore
+  this.
 - Handoff = give the next person the folder, they edit `config.json`,
-  install Python deps, run `python run.py`. Excel on Windows is needed
-  for Part 4.
+  install Python deps, and run `setup.bat` once so the bot starts
+  automatically. See `README.md` for the full handover checklist.
 
 ---
 
 ## How to run
 
-Full pipeline:
+The bot runs continuously in the background (set up via `setup.bat`,
+see `README.md`). To run it manually for testing:
 
 ```bash
-python run.py
+python bot.py
 ```
 
-Any single part (see each part's doc for required input files):
+Individual modules can be tested alone with hand-written inputs, e.g.:
 
 ```bash
-python bill_parser.py        # Part 2 alone
-python reading_extractor.py  # Part 3 alone
+python bill_parser.py   # parse a sample PDF
+python calc.py           # run the split math on sample numbers
 ```
 
 ---
@@ -157,9 +159,9 @@ python reading_extractor.py  # Part 3 alone
 Build and verify in this order — cheapest/most reliable first, most
 fragile last:
 
-1. Part 2 (Bill Parser) — pure local, test with a real PDF.
-2. Part 3 (Reading Extractor) — pure local, test with hand-written text.
-3. Part 4 (Excel Writer) — test with hand-written JSON inputs.
-4. Part 5 (Message Generator) — test in dry-run mode.
-5. Part 1 (WhatsApp Scraper) — most fragile; build last once the
-   rest of the pipeline is proven.
+1. `bill_parser.py` — pure local, test with a real TNB PDF.
+2. `calc.py` — pure local, test with hand-written numbers.
+3. `ledger.py` — test against a copy of `House Fund.xlsm` with openpyxl.
+4. `message_generator.py` — test in dry-run mode (no Telegram send).
+5. `bot.py` — wires the above together via Telegram commands; most
+   integration-heavy, build last once the rest is proven.

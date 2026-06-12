@@ -8,8 +8,9 @@ config.json
 # WhatsApp login session all live under data/
 data/
 
-# Your financial spreadsheet
+# Your financial spreadsheet (and any temporary smoke-test copies)
 House Fund.xlsm
+*.smoke.xlsm
 
 # Your personal payment QR code
 assets/maybank_qr.jpeg

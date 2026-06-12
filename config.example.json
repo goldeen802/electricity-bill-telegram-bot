@@ -1,7 +1,7 @@
 {
   "rooms": ["Big Room", "Single Room", "Small Room"],
   "room_commands": { "br": "Big Room", "sr1": "Single Room", "sr2": "Small Room" },
-  "admin_user_id": 0,
+  "admin_user_ids": [0],
   "telegram": {
     "group_chat_id": 0,
     "reading_prompt": "Reply with your room's current meter reading (a number, e.g. 3448.1)."

@@ -50,8 +50,18 @@ STORE = Store(
 )
 
 
+def _admin_ids():
+    """All admin Telegram user ids. Supports a list (admin_user_ids) or a single
+    legacy admin_user_id."""
+    ids = CONFIG.get("admin_user_ids")
+    if ids is None:
+        single = CONFIG.get("admin_user_id")
+        ids = [single] if single else []
+    return [int(x) for x in ids if x]
+
+
 def is_admin(user_id):
-    return user_id == CONFIG["admin_user_id"]
+    return user_id in _admin_ids()
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -339,20 +349,19 @@ async def _post_init(app):
     public.append(BotCommand("reading", "Submit your own room's reading"))
     await app.bot.set_my_commands(public)
 
-    admin_id = CONFIG.get("admin_user_id")
-    if admin_id:
-        admin_cmds = public + [
-            BotCommand("newbill", "Open a new billing cycle"),
-            BotCommand("setreading", "Set any room's reading"),
-            BotCommand("setpeople", "Set a room's headcount"),
-            BotCommand("status", "Show who has submitted"),
-            BotCommand("preview", "Preview everyone's amount"),
-            BotCommand("send", "Send results to everyone"),
-        ]
+    admin_cmds = public + [
+        BotCommand("newbill", "Open a new billing cycle"),
+        BotCommand("setreading", "Set any room's reading"),
+        BotCommand("setpeople", "Set a room's headcount"),
+        BotCommand("status", "Show who has submitted"),
+        BotCommand("preview", "Preview everyone's amount"),
+        BotCommand("send", "Send results to everyone"),
+    ]
+    for admin_id in _admin_ids():
         try:
             await app.bot.set_my_commands(admin_cmds, scope=BotCommandScopeChat(chat_id=admin_id))
         except Exception as e:  # non-fatal — menu is a convenience
-            log.warning("Could not set admin command menu: %s", e)
+            log.warning("Could not set admin command menu for %s: %s", admin_id, e)
 
 
 def build_application():

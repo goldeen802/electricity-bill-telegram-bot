@@ -121,22 +121,30 @@ async def on_room_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+def _announcement_text():
+    cmd_lines = "\n".join(
+        f"• {room} → /{cmd}" for cmd, room in CONFIG.get("room_commands", {}).items()
+    )
+    return (
+        "📢 New electricity bill is open!\n"
+        "Submit your room's current meter reading:\n"
+        f"{cmd_lines}\n\n"
+        "Tap the command, then type the number. New here? Send /start."
+    )
+
+
 async def cmd_newbill(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
-    STORE.open_cycle()
-    await update.message.reply_text(
-        "New billing cycle opened. Now forward me the TNB bill PDF, and tell "
-        "roommates to send `/reading <number>`."
-    )
-    group_id = CONFIG["telegram"].get("group_chat_id")
-    if group_id:
-        await context.bot.send_message(
-            chat_id=group_id,
-            text="📢 New electricity bill cycle is open!\n"
-            + CONFIG["telegram"]["reading_prompt"]
-            + "\nSubmit with: /reading <number>",
-        )
+    # Keep a bill that was already attached (PDF forwarded before /newbill).
+    STORE.open_cycle(keep_bill=True)
+    gid = _group_id()
+    if gid:
+        await context.bot.send_message(chat_id=gid, text=_announcement_text())
+        if update.effective_chat.id != gid:
+            await update.message.reply_text("✅ New cycle opened — announced in the group.")
+    else:
+        await update.message.reply_text(_announcement_text())
 
 
 async def cmd_chatid(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -264,9 +272,9 @@ async def on_pdf(update: Update, context: ContextTypes.DEFAULT_TYPE):
     doc = update.message.document
     if not doc or not doc.file_name.lower().endswith(".pdf"):
         return
+    # PDF can be forwarded before /newbill — open a cycle for it if none is open.
     if not STORE.cycle().get("open"):
-        await update.message.reply_text("Open a cycle first with /newbill, then send the PDF.")
-        return
+        STORE.open_cycle()
 
     parsed_dir = Path(CONFIG["paths"]["parsed"])
     parsed_dir.mkdir(parents=True, exist_ok=True)

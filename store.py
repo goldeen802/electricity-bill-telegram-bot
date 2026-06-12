@@ -144,8 +144,13 @@ class Store:
     def cycle(self):
         return self._cycle
 
-    def open_cycle(self):
+    def open_cycle(self, keep_bill=False):
+        """Start a fresh cycle (readings cleared). If keep_bill, carry over a bill
+        already attached (e.g. when the PDF was forwarded before /newbill)."""
+        bill = self._cycle.get("bill") if keep_bill else None
         self._cycle = {"open": True, "opened_at": _now(), "readings": {}, "people_override": {}}
+        if bill is not None:
+            self._cycle["bill"] = bill
         _save(self.cycle_path, self._cycle)
 
     def close_cycle(self):

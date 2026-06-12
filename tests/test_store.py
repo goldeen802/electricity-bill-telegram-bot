@@ -104,3 +104,17 @@ def test_remove_user_not_found_and_ambiguous(tmp_path):
     s.register(222, "Sam", "Small Room")
     assert s.remove_user("Nobody") == (None, "not found")
     assert s.remove_user("Sam") == (None, "ambiguous")
+
+
+def test_open_cycle_keep_bill(tmp_path):
+    s = make_store(tmp_path, admin_seed=[1])
+    s.open_cycle()
+    s.set_bill({"total_amount": 100, "total_kwh": 200})
+    s.record_reading("Big Room", 5, "x")
+    # PDF-first then /newbill: keep_bill preserves the bill but clears readings
+    s.open_cycle(keep_bill=True)
+    assert s.cycle()["bill"]["total_amount"] == 100
+    assert s.cycle()["readings"] == {}
+    # plain open clears the bill
+    s.open_cycle()
+    assert "bill" not in s.cycle()

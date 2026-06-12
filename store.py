@@ -155,6 +155,7 @@ class Store:
 
     def close_cycle(self):
         self._cycle["open"] = False
+        self._cycle.pop("bill", None)  # finished month leaves no bill behind
         _save(self.cycle_path, self._cycle)
 
     def set_bill(self, bill):

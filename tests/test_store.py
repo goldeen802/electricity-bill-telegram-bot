@@ -118,3 +118,14 @@ def test_open_cycle_keep_bill(tmp_path):
     # plain open clears the bill
     s.open_cycle()
     assert "bill" not in s.cycle()
+
+
+def test_no_bill_carryover_after_close(tmp_path):
+    s = make_store(tmp_path, admin_seed=[1])
+    s.open_cycle()
+    s.set_bill({"total_amount": 999, "total_kwh": 100})
+    s.close_cycle()
+    assert "bill" not in s.cycle()  # finished month leaves nothing
+    # even an accidental keep_bill=True after close carries no old bill
+    s.open_cycle(keep_bill=True)
+    assert "bill" not in s.cycle()

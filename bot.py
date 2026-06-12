@@ -136,8 +136,12 @@ def _announcement_text():
 async def cmd_newbill(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
-    # Keep a bill that was already attached (PDF forwarded before /newbill).
-    STORE.open_cycle(keep_bill=True)
+    # Keep a bill ONLY if it belongs to a still-open cycle (i.e. a PDF forwarded
+    # this session before /newbill). A bill left over from a finished/closed
+    # month is NOT carried over.
+    cur = STORE.cycle()
+    keep = bool(cur.get("open") and cur.get("bill"))
+    STORE.open_cycle(keep_bill=keep)
     gid = _group_id()
     if gid:
         await context.bot.send_message(chat_id=gid, text=_announcement_text())

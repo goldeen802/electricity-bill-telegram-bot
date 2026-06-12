@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from telegram import (
     BotCommand,
     BotCommandScopeChat,
+    ForceReply,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Update,
@@ -111,6 +112,26 @@ async def cmd_newbill(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+# Marker placed in every reading prompt so the reply handler can recognise its
+# own ForceReply prompts (and read the room name back out of them).
+READING_PROMPT_TAG = "🔢"
+
+
+def _reading_prompt_text(room):
+    return f"{READING_PROMPT_TAG} Reply with {room}'s meter reading — just the number (e.g. 3448.1):"
+
+
+async def _ask_for_reading(update, room):
+    """Open the user's keyboard focused on a reply box that wants the number."""
+    await update.message.reply_text(
+        _reading_prompt_text(room), reply_markup=ForceReply(selective=True)
+    )
+
+
+def _record_reading(room, value, by):
+    STORE.record_reading(room, value, by)
+
+
 async def cmd_reading(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     room = STORE.room_of(user.id)
@@ -119,18 +140,18 @@ async def cmd_reading(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "I don't know your room yet. DM me /start first to register."
         )
         return
+    if not STORE.cycle().get("open"):
+        await update.message.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
+        return
     if not context.args:
-        await update.message.reply_text("Usage: /reading 3448.1")
+        await _ask_for_reading(update, room)  # tapped from menu / no number given
         return
     try:
         value = float(context.args[0])
     except ValueError:
         await update.message.reply_text("That doesn't look like a number. Example: /reading 3448.1")
         return
-    if not STORE.cycle().get("open"):
-        await update.message.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
-        return
-    STORE.record_reading(room, value, user.full_name)
+    _record_reading(room, value, user.full_name)
     await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({user.full_name}).")
 
 
@@ -141,7 +162,7 @@ def _make_room_reading_handler(cmd, room):
             await update.message.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
             return
         if not context.args:
-            await update.message.reply_text(f"Usage: /{cmd} 3448.1")
+            await _ask_for_reading(update, room)  # tapped from the "/" menu
             return
         try:
             value = float(context.args[0])
@@ -149,10 +170,34 @@ def _make_room_reading_handler(cmd, room):
             await update.message.reply_text(f"That doesn't look like a number. Example: /{cmd} 3448.1")
             return
         by = update.effective_user.full_name
-        STORE.record_reading(room, value, by)
+        _record_reading(room, value, by)
         await update.message.reply_text(f"✅ {room}: {value} kWh recorded ({by}).")
 
     return handler
+
+
+async def on_reading_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Capture the number a user types in reply to a ForceReply reading prompt."""
+    msg = update.message
+    replied = msg.reply_to_message
+    if not replied or not replied.from_user or not replied.from_user.is_bot:
+        return
+    if READING_PROMPT_TAG not in (replied.text or ""):
+        return
+    room = next((r for r in CONFIG["rooms"] if r in replied.text), None)
+    if room is None:
+        return
+    if not STORE.cycle().get("open"):
+        await msg.reply_text("No billing cycle is open yet — ask the admin to /newbill.")
+        return
+    try:
+        value = float((msg.text or "").strip())
+    except ValueError:
+        await msg.reply_text("Please reply with just a number, e.g. 3448.1")
+        return
+    by = update.effective_user.full_name
+    _record_reading(room, value, by)
+    await msg.reply_text(f"✅ {room}: {value} kWh recorded ({by}).")
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -329,7 +374,6 @@ def _public_command_list():
 def _admin_command_list():
     return _public_command_list() + [
         BotCommand("newbill", "Open a new billing cycle"),
-        BotCommand("headcount", "Set how many people split a room"),
         BotCommand("status", "Show who has submitted"),
         BotCommand("people", "Manage people & admins"),
         BotCommand("preview", "Preview everyone's amount"),
@@ -421,8 +465,16 @@ async def on_people_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             note = "Made admin"
         await _refresh_commands_for(context, uid)
     elif action == "pdel":
+        # Removing a person removes them fully (registration + admin). Guard the
+        # last admin so you can't lock everyone out by deleting yourself.
+        if STORE.is_admin(uid):
+            ok, reason = STORE.remove_admin(uid)
+            if not ok and reason == "last admin":
+                await query.answer("Can't remove the last admin.", show_alert=True)
+                return
+            await _refresh_commands_for(context, uid)
         removed, status = STORE.remove_user(uid)
-        note = f"Removed {removed['name']}" if status == "removed" else "Not found"
+        note = f"Removed {removed['name']}" if status == "removed" else "Removed admin"
     else:
         note = ""
 
@@ -444,6 +496,7 @@ def build_application():
     app.add_handler(CommandHandler("reading", cmd_reading))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(MessageHandler(filters.Document.PDF, on_pdf))
+    app.add_handler(MessageHandler(filters.REPLY & filters.TEXT & ~filters.COMMAND, on_reading_reply))
     app.add_handler(CommandHandler("headcount", cmd_headcount))
     app.add_handler(CommandHandler("preview", cmd_preview))
     app.add_handler(CommandHandler("send", cmd_send))

@@ -144,6 +144,28 @@ The easy way — keep the same bot, only change who's in charge:
 If they want their OWN bot instead: create one with **@BotFather**, paste the
 token into `.env`, and everyone re-registers with `/start`.
 
+## Project history (why I rebuilt it)
+
+**v1 was a WhatsApp Web scraper.** Playwright drove a logged-in WhatsApp Web
+session to read roommates' typed meter readings and send back each person's
+share. It worked, but it was fragile: every WhatsApp UI change risked breaking
+both the scraper and the sender, and parsing free-typed readings was error-prone.
+
+**v2 (this repo) replaces that with a Telegram bot on the official Bot API:**
+- **Robust** — a stable HTTP API instead of browser automation, immune to UI
+  redesigns.
+- **Structured input** — readings come in as commands, so there's no free-text
+  guessing about who/what room.
+- **Calc ported to Python with a parity gate** — the original split logic lived
+  in an Excel VBA macro driven over COM (popups and all). I reimplemented it in
+  pure Python behind a test that asserts it matches the original spreadsheet to
+  the cent.
+- **Still keeps the Excel ledger** — each month is appended to the original
+  workbook via `openpyxl` (no Excel install, no COM).
+
+The original WhatsApp version is preserved at the **`legacy-whatsapp`** git tag.
+Design spec and build plan live in `docs/superpowers/`.
+
 ## Files
 
 - `bot.py` — the bot (runs automatically; you never start it by hand).

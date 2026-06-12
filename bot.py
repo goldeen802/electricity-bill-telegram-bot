@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from telegram import (
     BotCommand,
     BotCommandScopeChat,
+    BotCommandScopeChatMember,
     ForceReply,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -394,27 +395,44 @@ def _admin_command_list():
     ]
 
 
+def _group_id():
+    gid = CONFIG.get("telegram", {}).get("group_chat_id")
+    return gid or None
+
+
+async def _apply_admin_menu(bot, uid):
+    """Set a user's "/" menu (admin or public, per their current status) in BOTH
+    their private chat and — if a group is configured — within the group, so an
+    admin sees the management commands in the group dropdown too."""
+    menu = _admin_command_list() if STORE.is_admin(uid) else _public_command_list()
+    try:
+        await bot.set_my_commands(menu, scope=BotCommandScopeChat(chat_id=uid))
+    except Exception as e:  # non-fatal — menu is a convenience
+        log.warning("DM menu for %s: %s", uid, e)
+    gid = _group_id()
+    if gid:
+        try:
+            await bot.set_my_commands(
+                menu, scope=BotCommandScopeChatMember(chat_id=gid, user_id=uid)
+            )
+        except Exception as e:  # non-fatal — e.g. user not in the group yet
+            log.warning("Group menu for %s: %s", uid, e)
+
+
 async def _refresh_commands_for(context, uid):
     """Re-scope a single user's "/" menu after their admin role changes."""
-    try:
-        menu = _admin_command_list() if STORE.is_admin(uid) else _public_command_list()
-        await context.bot.set_my_commands(menu, scope=BotCommandScopeChat(chat_id=uid))
-    except Exception as e:  # non-fatal — menu is a convenience
-        log.warning("Could not refresh command menu for %s: %s", uid, e)
+    await _apply_admin_menu(context.bot, uid)
 
 
 async def _post_init(app):
     """Populate the Telegram "/" command menu (dropdown).
 
     Everyone sees the registration + reading commands; admins additionally see
-    the management commands (scoped to each admin's private chat).
+    the management commands in their DM and (if set) inside the group.
     """
     await app.bot.set_my_commands(_public_command_list())
     for admin_id in STORE.list_admins():
-        try:
-            await app.bot.set_my_commands(_admin_command_list(), scope=BotCommandScopeChat(chat_id=admin_id))
-        except Exception as e:  # non-fatal — menu is a convenience
-            log.warning("Could not set admin command menu for %s: %s", admin_id, e)
+        await _apply_admin_menu(app.bot, admin_id)
 
 
 def _people_view():

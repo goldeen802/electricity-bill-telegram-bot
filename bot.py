@@ -353,9 +353,7 @@ def _admin_command_list():
         BotCommand("setreading", "Set any room's reading"),
         BotCommand("setpeople", "Set a room's headcount"),
         BotCommand("status", "Show who has submitted"),
-        BotCommand("people", "List registered people"),
-        BotCommand("removeuser", "Remove a roommate"),
-        BotCommand("admins", "List / manage admins"),
+        BotCommand("people", "Manage people & admins"),
         BotCommand("preview", "Preview everyone's amount"),
         BotCommand("send", "Send results to everyone"),
     ]
@@ -384,116 +382,78 @@ async def _post_init(app):
             log.warning("Could not set admin command menu for %s: %s", admin_id, e)
 
 
+def _people_view():
+    """Build the /people message text + inline keyboard (one row per person:
+    a toggle-admin button and a remove button)."""
+    def _room_rank(u):
+        return CONFIG["rooms"].index(u["room"]) if u["room"] in CONFIG["rooms"] else 99
+
+    users = sorted(STORE.all_users(), key=lambda u: (_room_rank(u), u["name"].lower()))
+    admins = set(STORE.list_admins())
+
+    lines = ["*People* — tap a button below to manage"]
+    for room in CONFIG["rooms"]:
+        members = [u for u in users if u["room"] == room]
+        names = ", ".join(f"{u['name']}{' 👑' if u['id'] in admins else ''}" for u in members)
+        lines.append(f"*{room}*: {names or '(nobody)'}")
+    orphans = [a for a in admins if a not in {u['id'] for u in users}]
+    if orphans:
+        lines.append("Admins not in a room: " + ", ".join(str(a) for a in orphans))
+    if not users:
+        lines.append("\n(nobody has registered yet)")
+
+    rows = []
+    for u in users:
+        is_adm = u["id"] in admins
+        toggle = InlineKeyboardButton(
+            ("⬇️ Unadmin " if is_adm else "👑 Admin ") + u["name"],
+            callback_data=f"padm:{u['id']}",
+        )
+        remove = InlineKeyboardButton("🗑 " + u["name"], callback_data=f"pdel:{u['id']}")
+        rows.append([toggle, remove])
+    markup = InlineKeyboardMarkup(rows) if rows else None
+    return "\n".join(lines), markup
+
+
 async def cmd_people(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
         return
-    users = STORE.all_users()
-    admins = set(STORE.list_admins())
-    if not users:
-        await update.message.reply_text("No one is registered yet.")
+    text, markup = _people_view()
+    await update.message.reply_text(text, reply_markup=markup, parse_mode="Markdown")
+
+
+async def on_people_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /people inline buttons: toggle admin (padm:<id>) or remove user (pdel:<id>)."""
+    query = update.callback_query
+    if not is_admin(query.from_user.id):
+        await query.answer("Admins only.", show_alert=True)
         return
-    lines = ["*Registered people*"]
-    for room in CONFIG["rooms"]:
-        lines.append(f"*{room}*:")
-        members = [u for u in users if u["room"] == room]
-        for u in members:
-            tag = " 👑admin" if u["id"] in admins else ""
-            lines.append(f"  • {u['name']} (id {u['id']}){tag}")
-        if not members:
-            lines.append("  (nobody)")
-    unreg = [a for a in admins if a not in {u["id"] for u in users}]
-    if unreg:
-        lines.append("Admins not registered to a room: " + ", ".join(str(a) for a in unreg))
-    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+    action, _, raw = query.data.partition(":")
+    uid = int(raw)
 
-
-async def cmd_removeuser(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    if not context.args:
-        await update.message.reply_text("Usage: /removeuser <name or id>  (see /people)")
-        return
-    target = " ".join(context.args)
-    removed, status = STORE.remove_user(target)
-    if status == "removed":
-        await update.message.reply_text(
-            f"🗑 Removed {removed['name']} (id {removed['id']}) from {removed['room']}."
-        )
-    elif status == "ambiguous":
-        await update.message.reply_text(
-            f"More than one person matches '{target}'. Use their numeric id (see /people)."
-        )
-    else:
-        await update.message.reply_text(f"No registered user matches '{target}'. See /people.")
-
-
-async def cmd_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    name_by_id = {u["id"]: u["name"] for u in STORE.all_users()}
-    lines = ["*Admins*"]
-    for a in STORE.list_admins():
-        lines.append(f"  • {name_by_id.get(a, '(not registered)')} — id {a}")
-    lines.append("\nAdd: `/addadmin <id>`  •  Remove: `/removeadmin <id>`  •  Step down: `/stepdown`")
-    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
-
-
-async def cmd_addadmin(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    if not context.args:
-        await update.message.reply_text(
-            "Usage: /addadmin <numeric id>  (they get their id from @userinfobot)"
-        )
-        return
-    try:
-        uid = int(context.args[0])
-    except ValueError:
-        await update.message.reply_text("That's not a numeric id. Ask them to message @userinfobot.")
-        return
-    added = STORE.add_admin(uid)
-    await _refresh_commands_for(context, uid)
-    await update.message.reply_text(
-        f"✅ {uid} is now an admin." if added else f"{uid} is already an admin."
-    )
-
-
-async def _do_remove_admin(update, context, uid):
-    ok, reason = STORE.remove_admin(uid)
-    if ok:
+    if action == "padm":
+        if STORE.is_admin(uid):
+            ok, reason = STORE.remove_admin(uid)
+            if not ok and reason == "last admin":
+                await query.answer("Can't remove the last admin.", show_alert=True)
+                return
+            note = "Removed admin"
+        else:
+            STORE.add_admin(uid)
+            note = "Made admin"
         await _refresh_commands_for(context, uid)
-        who = "You are" if uid == update.effective_user.id else f"{uid} is"
-        await update.message.reply_text(f"✅ {who} now a normal user (admin removed).")
-    elif reason == "last admin":
-        await update.message.reply_text(
-            "⚠️ Can't remove the last admin — add another with /addadmin first."
-        )
+    elif action == "pdel":
+        removed, status = STORE.remove_user(uid)
+        note = f"Removed {removed['name']}" if status == "removed" else "Not found"
     else:
-        await update.message.reply_text(f"{uid} is not an admin.")
+        note = ""
 
-
-async def cmd_removeadmin(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    if not context.args:
-        await update.message.reply_text("Usage: /removeadmin <id>  (or /stepdown to remove yourself)")
-        return
-    arg = context.args[0]
-    if arg.lower() == "me":
-        uid = update.effective_user.id
-    else:
-        try:
-            uid = int(arg)
-        except ValueError:
-            await update.message.reply_text("That's not a numeric id (or 'me').")
-            return
-    await _do_remove_admin(update, context, uid)
-
-
-async def cmd_stepdown(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return
-    await _do_remove_admin(update, context, update.effective_user.id)
+    await query.answer(note)
+    text, markup = _people_view()
+    try:
+        await query.edit_message_text(text, reply_markup=markup, parse_mode="Markdown")
+    except Exception:
+        pass  # e.g. "message is not modified" — harmless
 
 
 def build_application():
@@ -511,11 +471,7 @@ def build_application():
     app.add_handler(CommandHandler("preview", cmd_preview))
     app.add_handler(CommandHandler("send", cmd_send))
     app.add_handler(CommandHandler("people", cmd_people))
-    app.add_handler(CommandHandler("removeuser", cmd_removeuser))
-    app.add_handler(CommandHandler("admins", cmd_admins))
-    app.add_handler(CommandHandler("addadmin", cmd_addadmin))
-    app.add_handler(CommandHandler("removeadmin", cmd_removeadmin))
-    app.add_handler(CommandHandler("stepdown", cmd_stepdown))
+    app.add_handler(CallbackQueryHandler(on_people_action, pattern=r"^p(adm|del):"))
     # Short per-room reading commands (open to everyone): /br, /sr1, /sr2, ...
     for cmd, room in CONFIG.get("room_commands", {}).items():
         app.add_handler(CommandHandler(cmd, _make_room_reading_handler(cmd, room)))

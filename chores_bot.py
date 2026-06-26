@@ -6,7 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import ContextTypes
+from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes
 
 from chores_scheduler import (
     assign_week, duty_group_for, iso_week_of, assignment_due, reminder_due,
@@ -228,10 +228,7 @@ async def on_groups_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "cgmove":
         cur = store.group_of(uid)
         if cur:
-            other = "B" if cur == "A" else "A"
-            store._data["groups"][cur].remove(uid)
-            store._data["groups"][other].append(uid)
-            store._persist()
+            store.move(uid, "B" if cur == "A" else "A")
         note = "Moved"
     elif action == "cgdel":
         store.on_leave(uid)
@@ -244,9 +241,6 @@ async def on_groups_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(text, reply_markup=markup, parse_mode="Markdown")
     except Exception:  # noqa: BLE001
         pass
-
-
-from telegram.ext import CallbackQueryHandler, CommandHandler
 
 
 def enroll_on_start(store, uid, name):

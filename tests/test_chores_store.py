@@ -5,6 +5,18 @@ def make_store(tmp_path):
     return ChoresStore(path=tmp_path / "chores.json")
 
 
+def test_move_relocates_member_and_persists(tmp_path):
+    s = make_store(tmp_path)
+    s.backfill(["1", "2", "3", "4"])      # A:[1,3]  B:[2,4]
+    g = s.group_of("1")
+    other = "B" if g == "A" else "A"
+    assert s.move("1", other) is True
+    assert s.group_of("1") == other
+    assert s.move("1", other) is False    # already there -> no-op
+    # persisted across reload
+    assert make_store(tmp_path).group_of("1") == other
+
+
 def test_backfill_splits_existing_roster_and_persists(tmp_path):
     s = make_store(tmp_path)
     s.backfill(["1", "2", "3", "4", "5", "6", "7", "8"])

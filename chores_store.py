@@ -104,6 +104,20 @@ class ChoresStore:
         self._persist()
         return self.group_of(uid)
 
+    def move(self, uid, to_group):
+        """Admin override: permanently move a member to another group (keeps
+        their points). Intentionally does NOT auto-rebalance — the admin's
+        choice stands; the Monday job and join/leave events rebalance
+        defensively. Returns True if moved."""
+        uid = str(uid)
+        cur = self.group_of(uid)
+        if cur is None or to_group not in self._data["groups"] or cur == to_group:
+            return False
+        self._data["groups"][cur].remove(uid)
+        self._data["groups"][to_group].append(uid)
+        self._persist()
+        return True
+
     def on_leave(self, uid):
         """Archive a member's record, remove them, then rebalance. Returns True
         if they were enrolled."""

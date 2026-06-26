@@ -700,16 +700,15 @@ def test_on_leave_archives_and_rebalances(tmp_path):
 
 def test_rejoin_resets_to_group_min_not_archived_total(tmp_path):
     s = make_store(tmp_path)
-    s.backfill(["1", "2"])
-    s._data["points"] = {"1": 0, "2": 0}
+    s.backfill(["1", "2", "3", "4"])      # A:[1,3]  B:[2,4]
+    s.on_leave("1")                        # "1" archived; A:[3]
+    s._data["points"]["3"] = 5             # the group moved on while "1" was gone
+    s._data["points"]["2"] = 9
+    s._data["points"]["4"] = 9
     s._persist()
-    s.on_leave("1")                       # archived
-    s._data["points"]["2"] = 10           # group moved on
-    s._persist()
-    g = s.on_join("1", "Returner")        # rejoin == join at group min
-    assert s._data["points"]["1"] == min(
-        s._data["points"][u] for u in s.all_members()[g] if u != "1"
-    ) or s._data["points"]["1"] == 0
+    g = s.on_join("1", "Returner")        # rejoin == join at the joined group's min
+    others = [u for u in s.all_members()[g] if u != "1"]
+    assert s._data["points"]["1"] == min(s._data["points"][u] for u in others)
     assert "1" not in s._data["archived"]
 ```
 
@@ -741,8 +740,9 @@ Append to the `ChoresStore` class in `chores_store.py`:
             return existing
         groups = self._data["groups"]
         smaller = "A" if len(groups["A"]) <= len(groups["B"]) else "B"
+        new_points = self._group_min_points(smaller)  # compute BEFORE adding uid
         groups[smaller].append(uid)
-        self._data["points"][uid] = self._group_min_points(smaller)
+        self._data["points"][uid] = new_points
         self._data["names"][uid] = name
         self._data["last_task"].pop(uid, None)
         self._data["archived"].pop(uid, None)

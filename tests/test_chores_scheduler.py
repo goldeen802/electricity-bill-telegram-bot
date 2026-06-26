@@ -92,3 +92,18 @@ def test_lowest_points_member_gets_a_heavy_task():
     last_task = {"1": "wash", "2": "wash", "3": "wash", "4": "wash"}
     a = assign_week(["1", "2", "3", "4"], points, last_task, WEIGHTS)
     assert a["3"] in ("sweep", "mop")
+
+
+def test_degenerate_two_members_cover_all_three_tasks():
+    a = assign_week(["1", "2"], {"1": 0, "2": 0}, {}, WEIGHTS)
+    covered = set()
+    for task in a.values():
+        covered.update(task.split("+"))
+    assert covered == {"sweep", "mop", "wash"}
+
+
+def test_degenerate_lowest_points_member_takes_the_extra():
+    # "2" has fewer points -> should carry two tasks (the doubled load).
+    a = assign_week(["1", "2"], {"1": 10, "2": 0}, {}, WEIGHTS)
+    assert "+" in a["2"]
+    assert "+" not in a["1"]

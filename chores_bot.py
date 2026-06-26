@@ -148,3 +148,99 @@ def _next_group(duty, order=("A", "B")):
 
 def _tz(context):
     return context.application.bot_data.get("chores_tz", "Asia/Kuala_Lumpur")
+
+
+async def cmd_chores(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Public live status card."""
+    store = context.application.bot_data["chores_store"]
+    cw = store.current_week()
+    duty = cw["duty_group"] if cw else "A"
+    await update.message.reply_text(
+        render_chores_card(cw, store.name_of, _next_group(duty)))
+
+
+async def on_chore_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """✅ Done button -> mark the presser's task complete; refresh nothing fancy."""
+    query = update.callback_query
+    store = context.application.bot_data["chores_store"]
+    ok = store.mark_done(query.from_user.id)
+    await query.answer("Marked done ✅" if ok else "You have no chore this week.")
+    if ok:
+        try:
+            await query.edit_message_text(
+                query.message.text + "\n\n✅ Marked done — thanks!")
+        except Exception:  # noqa: BLE001 — message unchanged / too old
+            pass
+
+
+async def cmd_chores_points(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin-only fairness audit."""
+    is_admin = context.application.bot_data["is_admin"]
+    if not is_admin(update.effective_user.id):
+        return
+    store = context.application.bot_data["chores_store"]
+    await update.message.reply_text(
+        render_points(store.points_table(), store.name_of, store.all_members()),
+        parse_mode="Markdown")
+
+
+async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    is_admin = context.application.bot_data["is_admin"]
+    text = admin_help_text() if is_admin(update.effective_user.id) else member_help_text()
+    await update.message.reply_text(text, parse_mode="Markdown")
+
+
+def _groups_view(store):
+    lines = ["*Chore groups* — tap to move or remove"]
+    rows = []
+    for g in ("A", "B"):
+        members = store.all_members()[g]
+        names = ", ".join(store.name_of(u) for u in members) or "(nobody)"
+        lines.append(f"*Group {g}*: {names}")
+        for uid in members:
+            other = "B" if g == "A" else "A"
+            rows.append([
+                InlineKeyboardButton(f"➡ {store.name_of(uid)} to {other}",
+                                     callback_data=f"cgmove:{uid}"),
+                InlineKeyboardButton(f"🗑 {store.name_of(uid)}",
+                                     callback_data=f"cgdel:{uid}"),
+            ])
+    return "\n".join(lines), (InlineKeyboardMarkup(rows) if rows else None)
+
+
+async def cmd_groups(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    is_admin = context.application.bot_data["is_admin"]
+    if not is_admin(update.effective_user.id):
+        return
+    store = context.application.bot_data["chores_store"]
+    text, markup = _groups_view(store)
+    await update.message.reply_text(text, reply_markup=markup, parse_mode="Markdown")
+
+
+async def on_groups_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    is_admin = context.application.bot_data["is_admin"]
+    if not is_admin(query.from_user.id):
+        await query.answer("Admins only.", show_alert=True)
+        return
+    store = context.application.bot_data["chores_store"]
+    action, _, uid = query.data.partition(":")
+    if action == "cgmove":
+        cur = store.group_of(uid)
+        if cur:
+            other = "B" if cur == "A" else "A"
+            store._data["groups"][cur].remove(uid)
+            store._data["groups"][other].append(uid)
+            store._persist()
+        note = "Moved"
+    elif action == "cgdel":
+        store.on_leave(uid)
+        note = "Removed"
+    else:
+        note = ""
+    await query.answer(note)
+    text, markup = _groups_view(store)
+    try:
+        await query.edit_message_text(text, reply_markup=markup, parse_mode="Markdown")
+    except Exception:  # noqa: BLE001
+        pass

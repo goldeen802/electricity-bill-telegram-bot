@@ -244,3 +244,38 @@ async def on_groups_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(text, reply_markup=markup, parse_mode="Markdown")
     except Exception:  # noqa: BLE001
         pass
+
+
+from telegram.ext import CallbackQueryHandler, CommandHandler
+
+
+def enroll_on_start(store, uid, name):
+    """Called from the bill bot's /start completion: auto-enroll into chores."""
+    store.on_join(uid, name)
+
+
+async def _heartbeat(context: ContextTypes.DEFAULT_TYPE):
+    """Hourly: drive on-time + catch-up assignment and the Sunday reminder."""
+    store = context.application.bot_data["chores_store"]
+    gid = context.application.bot_data.get("group_chat_id")
+    await run_weekly_assignment(context, store, gid)
+    await run_reminders(context, store)
+
+
+def register_chores(app, store, group_chat_id, is_admin, tz="Asia/Kuala_Lumpur"):
+    """Wire chores into an existing Application. Called from bot.build_application."""
+    app.bot_data["chores_store"] = store
+    app.bot_data["group_chat_id"] = group_chat_id
+    app.bot_data["is_admin"] = is_admin
+    app.bot_data["chores_tz"] = tz
+
+    app.add_handler(CommandHandler("chores", cmd_chores))
+    app.add_handler(CommandHandler("chores_points", cmd_chores_points))
+    app.add_handler(CommandHandler("groups", cmd_groups))
+    app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(CallbackQueryHandler(on_chore_done, pattern=r"^chore_done$"))
+    app.add_handler(CallbackQueryHandler(on_groups_action, pattern=r"^cg(move|del):"))
+
+    # Hourly heartbeat; first run shortly after startup so a missed week is
+    # caught up on boot. Requires python-telegram-bot[job-queue].
+    app.job_queue.run_repeating(_heartbeat, interval=3600, first=10)

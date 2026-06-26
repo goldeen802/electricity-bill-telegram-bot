@@ -168,18 +168,26 @@ silently skipping a week:
 Build catch-up now (above) so the laptop deployment degrades gracefully. For
 reliable Monday 08:00 delivery, **plan to move both bots to an always-on
 host**. Because the bot uses long-polling it needs **no public URL** — only a
-process that never sleeps. Good **free, always-on** options:
+process that never sleeps. Good **free, always-on** options (verified mid-2026):
 
-- **Oracle Cloud Always Free** VM — genuinely always-on, no time limit (card to
-  sign up, no charge within free limits). Strong default.
-- **GCP e2-micro always-free** VM (select US regions) — similar alternative.
-- **Raspberry Pi at home** — one-time hardware (~$15–50), then free, full
-  control, PDF/QR files stay local. Best if hardware is acceptable.
+- **Recommended — Oracle Cloud Always Free, AMD x86 `VM.Standard.E2.1.Micro`**
+  (1 GB RAM). Pick x86 over the ARM Ampere shape to avoid capacity errors and
+  arch surprises. **Upgrade the account to Pay-As-You-Go** (card required, $0
+  within Always Free limits) to remove Oracle's idle-reclamation policy that
+  would otherwise reclaim an idle bot. Runs **both bots** comfortably.
+- **Runner-up — Raspberry Pi Zero 2 W at home** (~$15–20 once, ~$1/yr power).
+  No cloud-account churn, files stay local; depends on home power/internet.
+- GCP e2-micro always-free works but is **US-only** regions. **Avoid**
+  Render/Railway/PythonAnywhere/fly.io free (sleep on idle or no free tier) and
+  new AWS accounts (6-month plan since Jul 2025, not perpetual).
 
-Avoid sleep-on-idle PaaS (Render/Railway free) — they would be asleep at 08:00.
-Deployment becomes a Linux `systemd` service instead of the Windows
-Startup-folder launcher; catch-up stays as a safety net. Both bots move
-together. Document the move but do not block initial delivery on it.
+Deployment: two Linux **`systemd` services** (`Restart=always`,
+`WantedBy=multi-user.target`) replace the Windows Startup-folder launcher —
+more robust (auto-restart + boot start + `journalctl` logs). Set the VM
+timezone to `Asia/Kuala_Lumpur` so the 08:00 job fires correctly. Code is
+unchanged (already long-polling — no URL/ports); only watch path separators
+(`pathlib`, not `C:\`) and re-create `.env` on the box. Catch-up stays as a
+safety net. Migration is ~1–2 h and need not block initial delivery.
 
 ## Reminders
 

@@ -34,3 +34,28 @@ def slots_for(n, tasks=TASKS, double_priority=DOUBLE_PRIORITY):
         slots.append(extra_order[i % len(extra_order)])
         i += 1
     return slots
+
+
+def iso_week_of(dt):
+    """'2026-W27' style key from a datetime (ISO year + zero-padded week)."""
+    y, w, _ = dt.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def duty_group_for(iso_week, order=("A", "B")):
+    """Which group is on duty for an ISO week string; alternates by parity,
+    order[0] on odd week numbers."""
+    week_num = int(iso_week.split("-W")[1])
+    return order[0] if week_num % 2 == 1 else order[1]
+
+
+def assignment_due(now):
+    """True once the current ISO week has reached Monday 08:00 — i.e. any time
+    except Monday before 8am. Combined with the store's once-per-week guard this
+    fires on time on Monday and acts as catch-up on later days."""
+    return not (now.weekday() == 0 and now.hour < 8)
+
+
+def reminder_due(now):
+    """True from Sunday 09:00 onward (best-effort last-day nudge)."""
+    return now.weekday() == 6 and now.hour >= 9

@@ -59,3 +59,63 @@ def assignment_due(now):
 def reminder_due(now):
     """True from Sunday 09:00 onward (best-effort last-day nudge)."""
     return now.weekday() == 6 and now.hour >= 9
+
+
+def assign_week(members, points, last_task, weights=WEIGHTS,
+                tasks=TASKS, double_priority=DOUBLE_PRIORITY):
+    """Assign duty-group members to task slots -> {uid: task}.
+
+    Fair (levels cumulative points by giving heavy slots to low-point members)
+    and respects the hard no-repeat rule (nobody gets last week's task) whenever
+    a valid assignment exists; only if none exists does it relax the rule.
+    Deterministic: members sorted, first minimal-spread permutation wins.
+    """
+    members = sorted(members)
+    slots = slots_for(len(members), tasks, double_priority)
+    if len(members) == len(slots):
+        return _assign_bijection(members, slots, points, last_task, weights)
+    return _assign_degenerate(members, slots, points, last_task, weights)
+
+
+def _spread(assignment, points, weights):
+    new = {uid: points.get(uid, 0) + _task_weight(task, weights)
+           for uid, task in assignment.items()}
+    return max(new.values()) - min(new.values())
+
+
+def _task_weight(task, weights):
+    return sum(weights.get(t, 0) for t in str(task).split("+"))
+
+
+def _violates_no_repeat(assignment, last_task):
+    return any(last_task.get(uid) == task for uid, task in assignment.items())
+
+
+def _best_assignment(members, slots, points, last_task, weights, enforce_no_repeat):
+    best, best_spread = None, None
+    for perm in permutations(members):
+        assignment = dict(zip(perm, slots))
+        if enforce_no_repeat and _violates_no_repeat(assignment, last_task):
+            continue
+        spread = _spread(assignment, points, weights)
+        if best_spread is None or spread < best_spread:
+            best, best_spread = assignment, spread
+    return best
+
+
+def _assign_bijection(members, slots, points, last_task, weights):
+    best = _best_assignment(members, slots, points, last_task, weights, True)
+    if best is None:  # no no-repeat-valid assignment exists -> relax it
+        best = _best_assignment(members, slots, points, last_task, weights, False)
+    return best
+
+
+def _assign_degenerate(members, slots, points, last_task, weights):
+    """Fewer members than slots (duty group < 3): every slot still covered;
+    lowest-points members take the extras. Tasks combined with '+'."""
+    ordered_slots = sorted(slots, key=lambda t: -weights.get(t, 0))
+    queue = sorted(members, key=lambda u: (points.get(u, 0), u))
+    buckets = {}
+    for i, task in enumerate(ordered_slots):
+        buckets.setdefault(queue[i % len(queue)], []).append(task)
+    return {uid: "+".join(ts) for uid, ts in buckets.items()}

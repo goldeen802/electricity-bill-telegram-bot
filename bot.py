@@ -516,20 +516,25 @@ async def cmd_send(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def _public_command_list():
-    cmds = [BotCommand("start", "Register which room you live in")]
+    cmds = [BotCommand("start", "🧾 Register your room (+ enrolls you in chores)")]
+    cmds.append(BotCommand("reading", "🧾 Submit your room's meter reading"))
     for cmd, room in CONFIG.get("room_commands", {}).items():
-        cmds.append(BotCommand(cmd, f"Submit {room} meter reading"))
-    cmds.append(BotCommand("reading", "Submit your own room's reading"))
+        cmds.append(BotCommand(cmd, f"🧾 Submit {room} meter reading"))
+    cmds.append(BotCommand("chores", "🧽 This week's chores & who's done"))
+    cmds.append(BotCommand("help", "ℹ️ Show all commands by section"))
     return cmds
 
 
 def _admin_command_list():
     return _public_command_list() + [
-        BotCommand("newbill", "Open a new billing cycle"),
-        BotCommand("status", "Show who has submitted"),
-        BotCommand("people", "Manage people & admins"),
-        BotCommand("preview", "Preview everyone's amount"),
-        BotCommand("send", "Send results to everyone"),
+        BotCommand("newbill", "🛠 Open a billing cycle"),
+        BotCommand("status", "🛠 Who has submitted readings"),
+        BotCommand("preview", "🛠 Preview everyone's amount"),
+        BotCommand("send", "🛠 Send bill results"),
+        BotCommand("headcount", "🛠 Set a room's headcount"),
+        BotCommand("people", "🛠 Manage people & admins"),
+        BotCommand("groups", "🛠 Manage chore groups"),
+        BotCommand("chores_points", "🛠 Chore fairness audit"),
     ]
 
 

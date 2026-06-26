@@ -108,6 +108,53 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def on_new_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Greet people who join the group and hand them a one-tap setup link.
+
+    Telegram won't let the bot DM someone until they've opened it privately, and
+    it can't auto-run /start for them — so the button deep-links into the private
+    chat where a single tap on Telegram's START button kicks off registration.
+    """
+    members = update.message.new_chat_members if update.message else []
+    # Greet only real new humans — skip the bot itself being added to the group.
+    new_people = [m for m in members if not m.is_bot]
+    if not new_people:
+        return
+
+    username = context.bot.username or (await context.bot.get_me()).username
+    url = f"https://t.me/{username}?start=setup"
+    names = ", ".join(m.first_name for m in new_people)
+    await update.message.reply_text(
+        f"👋 Welcome {names}! I'm the electricity bill bot — I'll send you your "
+        "monthly share automatically.\n\n"
+        "Telegram won't let me message you until you open me once, so:\n"
+        "1️⃣ Tap the button below and press *Start*.\n"
+        "2️⃣ Pick your room.\n\n"
+        "That's all — after that your bill arrives in your private chat each month.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("👉 Tap here to set up", url=url)]]
+        ),
+        parse_mode="Markdown",
+    )
+
+
+async def on_left_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Auto-clean a registration when its owner leaves the group.
+
+    Their reading commands and bill DMs would otherwise keep counting a person
+    who's gone. We drop the room registration; admin status is left untouched so
+    an admin who steps out (or is briefly removed) can't accidentally lock the
+    house out — admins are still managed explicitly via /people.
+    """
+    left = update.message.left_chat_member if update.message else None
+    if not left or left.is_bot:
+        return
+    room = STORE.room_of(left.id)
+    removed, status = STORE.remove_user(left.id)
+    if status == "removed":
+        log.info("Auto-removed %s (left group) from room %s", left.full_name, room)
+
+
 async def on_room_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -603,6 +650,8 @@ def build_application():
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     app = Application.builder().token(token).post_init(_post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_member))
+    app.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER, on_left_member))
     app.add_handler(CallbackQueryHandler(on_room_chosen, pattern=r"^room:"))
     app.add_handler(CommandHandler("newbill", cmd_newbill))
     app.add_handler(CommandHandler("chatid", cmd_chatid))

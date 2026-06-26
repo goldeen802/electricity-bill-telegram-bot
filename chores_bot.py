@@ -73,3 +73,78 @@ def admin_help_text():
         "  /groups — view & manage chore groups\n"
         "  /chores_points — fairness audit (cumulative points)"
     )
+
+
+def _done_button():
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton("✅ Done", callback_data="chore_done")]]
+    )
+
+
+async def _dm_assignments(context, store, cw):
+    """DM each assigned member their task + a ✅ Done button. Per-user failures
+    (member never opened the bot) are collected, never abort the run."""
+    failed = []
+    for uid, task in cw["assignments"].items():
+        text = (f"{_task_label(task)} — that's your chore this week "
+                f"(Group {cw['duty_group']}, {cw['iso_week']}).\nTap ✅ when done.")
+        try:
+            await context.bot.send_message(chat_id=int(uid), text=text,
+                                           reply_markup=_done_button())
+        except Exception:  # noqa: BLE001 — same tolerance as cmd_send
+            failed.append(store.name_of(uid))
+    return failed
+
+
+async def run_weekly_assignment(context, store, group_chat_id, now=None):
+    """Idempotent: assign the current ISO week if not already done, persist, DM
+    everyone, and post a group summary. Safe to call from heartbeat or startup."""
+    now = now or datetime.now(ZoneInfo(_tz(context)))
+    iso = iso_week_of(now)
+    if not (assignment_due(now) and store.needs_assignment(iso)):
+        return
+    duty = duty_group_for(iso)
+    members = store.all_members()[duty]
+    if not members:
+        return
+    assignments = assign_week(members, store.points_table(),
+                              store.last_task_table(), store.weights)
+    store.record_assignment(iso, duty, assignments)
+    cw = store.current_week()
+    failed = await _dm_assignments(context, store, cw)
+    if group_chat_id:
+        summary = render_chores_card(cw, store.name_of, _next_group(duty))
+        await context.bot.send_message(chat_id=group_chat_id, text=summary)
+    if failed and group_chat_id:
+        await context.bot.send_message(
+            chat_id=group_chat_id,
+            text="⚠️ Couldn't DM (ask them to /start): " + ", ".join(failed))
+
+
+async def run_reminders(context, store, now=None):
+    """Sunday nudge: DM duty-group members who haven't ticked Done yet."""
+    now = now or datetime.now(ZoneInfo(_tz(context)))
+    iso = iso_week_of(now)
+    cw = store.current_week()
+    if not (reminder_due(now) and cw and store.needs_reminder(iso)):
+        return
+    for uid, done in cw["done"].items():
+        if done:
+            continue
+        task = cw["assignments"].get(uid, "")
+        try:
+            await context.bot.send_message(
+                chat_id=int(uid),
+                text=f"⏰ Reminder: {_task_label(task)} still needs doing today. Tap ✅ when done.",
+                reply_markup=_done_button())
+        except Exception:  # noqa: BLE001
+            pass
+    store.mark_reminded(iso)
+
+
+def _next_group(duty, order=("A", "B")):
+    return order[1] if duty == order[0] else order[0]
+
+
+def _tz(context):
+    return context.application.bot_data.get("chores_tz", "Asia/Kuala_Lumpur")

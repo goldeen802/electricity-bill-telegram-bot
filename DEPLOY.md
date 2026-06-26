@@ -8,6 +8,12 @@ fire reliably even when your laptop is off.
 > bill bot — same codebase, same token, same `bot.py`. You run **one** systemd
 > service, not two.
 
+> **Catch-up safety net.** Chores assignment is driven by an hourly heartbeat,
+> not a single fixed alarm. If the host happens to be off at Monday 08:00, the
+> assignment goes out on the next boot/heartbeat instead — late, but never
+> skipped and never sent twice (guarded by the stored `last_assigned_iso_week`).
+> An always-on VM simply means it lands on time.
+
 ---
 
 ## 0. Before you start

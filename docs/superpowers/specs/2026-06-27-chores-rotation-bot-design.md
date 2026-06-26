@@ -205,9 +205,32 @@ No separate chores registration. Chores enrollment piggybacks on the existing
 Telegram's native "/" dropdown is a **flat list with no section headers**, so
 grouping is done two ways:
 
-- The flat menu is **ordered and emoji-tagged by area** (🧾 bills, 🧽 chores,
-  🛠 admin) and scoped per-user via the bill bot's existing `set_my_commands`
-  machinery (members see member commands; admins also see admin ones).
+- The flat menu is **registered in area order with an emoji prefix on every
+  description** (🧾 bills, 🧽 chores, 🛠 admin), so related commands stay
+  contiguous and read as grouped blocks. Scoped per-user via the bill bot's
+  existing `set_my_commands` machinery (members see member commands; admins
+  also see admin ones). Exact native-menu order:
+
+  ```
+  Member:
+    /start    🧾 Register your room (+ enrolls you in chores)
+    /reading  🧾 Submit your room's meter reading
+    /br       🧾 Submit Big Room reading
+    /sr1      🧾 Submit Small Room 1 reading
+    /sr2      🧾 Submit Small Room 2 reading
+    /chores   🧽 This week's chores & who's done
+    /help     ℹ️ Show all commands by section
+
+  Admin additionally (appended after the above):
+    /newbill        🛠 Open a billing cycle
+    /status         🛠 Who has submitted readings
+    /preview        🛠 Preview everyone's amount
+    /send           🛠 Send bill results
+    /headcount      🛠 Set a room's headcount
+    /people         🛠 Manage people & admins
+    /groups         🛠 Manage chore groups
+    /chores_points  🛠 Chore fairness audit
+  ```
 - A **`/help`** command posts a formatted message with **bold section titles**
   and related commands underneath — this is where the real grouping lives.
 

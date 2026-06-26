@@ -31,5 +31,12 @@
     "house_fund_amount": 50,
     "qr_image_path": "assets/maybank_qr.jpeg",
     "message_template": "Hi brother, can pay this month house fund to the QR code above. The amount you need to pay is {house_fund}(this month house fund) + {aircon:.2f} (aircon) = {total:.2f}. Can screenshot to me the receipt after the payment, thanks!"
+  },
+  "chores": {
+    "timezone": "Asia/Kuala_Lumpur",
+    "tasks": ["sweep", "mop", "wash"],
+    "weights": { "sweep": 2, "mop": 2, "wash": 1 },
+    "double_priority": ["sweep", "mop"],
+    "data_path": "data/chores.json"
   }
 }

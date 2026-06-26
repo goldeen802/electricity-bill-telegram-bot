@@ -75,3 +75,49 @@ class ChoresStore:
         for uid in ids:
             self._data["points"].setdefault(uid, 0)
         self._persist()
+
+    def _group_min_points(self, group):
+        members = self._data["groups"][group]
+        if not members:
+            return 0
+        return min(self._data["points"].get(u, 0) for u in members)
+
+    def on_join(self, uid, name):
+        """Add a new/returning member to the smaller group at that group's min
+        points, clear any stale last_task/archive, then rebalance. Returns the
+        group they ended up in. No-op (returns current group) if already in."""
+        uid = str(uid)
+        existing = self.group_of(uid)
+        if existing:
+            self._data["names"][uid] = name
+            self._persist()
+            return existing
+        groups = self._data["groups"]
+        smaller = "A" if len(groups["A"]) <= len(groups["B"]) else "B"
+        new_points = self._group_min_points(smaller)  # compute BEFORE adding uid
+        groups[smaller].append(uid)
+        self._data["points"][uid] = new_points
+        self._data["names"][uid] = name
+        self._data["last_task"].pop(uid, None)
+        self._data["archived"].pop(uid, None)
+        rebalance(groups, self._data["points"])
+        self._persist()
+        return self.group_of(uid)
+
+    def on_leave(self, uid):
+        """Archive a member's record, remove them, then rebalance. Returns True
+        if they were enrolled."""
+        uid = str(uid)
+        g = self.group_of(uid)
+        if g is None:
+            return False
+        self._data["groups"][g].remove(uid)
+        self._data["archived"][uid] = {
+            "name": self._data["names"].get(uid),
+            "points": self._data["points"].pop(uid, 0),
+            "left_at": _now(),
+        }
+        self._data["last_task"].pop(uid, None)
+        rebalance(self._data["groups"], self._data["points"])
+        self._persist()
+        return True

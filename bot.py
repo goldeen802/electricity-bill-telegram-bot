@@ -38,6 +38,8 @@ from datetime import date
 from calc import compute_split
 from ledger import read_previous_readings, append_cycle
 from message_generator import generate_messages
+from chores_store import ChoresStore
+from chores_bot import register_chores, enroll_on_start
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -63,6 +65,12 @@ STORE = Store(
     rooms=CONFIG["rooms"],
     room_people_default=CONFIG["room_people"],
     admin_seed=_admin_seed(),
+)
+
+CHORES_CFG = CONFIG.get("chores", {})
+CHORES_STORE = ChoresStore(
+    path=Path(CHORES_CFG.get("data_path", "data/chores.json")),
+    weights=CHORES_CFG.get("weights"),
 )
 
 
@@ -151,6 +159,7 @@ async def on_left_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     room = STORE.room_of(left.id)
     removed, status = STORE.remove_user(left.id)
+    CHORES_STORE.on_leave(left.id)
     if status == "removed":
         log.info("Auto-removed %s (left group) from room %s", left.full_name, room)
 
@@ -161,6 +170,7 @@ async def on_room_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
     room = query.data.split(":", 1)[1]
     user = query.from_user
     STORE.register(user.id, user.full_name, room)
+    enroll_on_start(CHORES_STORE, user.id, user.full_name)
     await query.edit_message_text(
         f"✅ All set, {user.full_name} — you're registered to *{room}*.\n\n"
         "Each month, submit your meter reading in the group with /br, /sr1 or "
@@ -667,6 +677,18 @@ def build_application():
     # Short per-room reading commands (open to everyone): /br, /sr1, /sr2, ...
     for cmd, room in CONFIG.get("room_commands", {}).items():
         app.add_handler(CommandHandler(cmd, _make_room_reading_handler(cmd, room)))
+
+    # One-time: enroll already-registered roommates into balanced chore groups.
+    existing = [str(u["id"]) for u in STORE.all_users()]
+    if existing and all(CHORES_STORE.group_of(u) is None for u in existing):
+        CHORES_STORE.backfill(existing)
+
+    register_chores(
+        app, CHORES_STORE,
+        group_chat_id=_group_id(),
+        is_admin=is_admin,
+        tz=CHORES_CFG.get("timezone", "Asia/Kuala_Lumpur"),
+    )
     return app
 
 

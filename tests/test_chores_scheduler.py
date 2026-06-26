@@ -107,3 +107,29 @@ def test_degenerate_lowest_points_member_takes_the_extra():
     a = assign_week(["1", "2"], {"1": 10, "2": 0}, {}, WEIGHTS)
     assert "+" in a["2"]
     assert "+" not in a["1"]
+
+
+from chores_scheduler import rebalance, backfill_split
+
+
+def test_rebalance_moves_lowest_points_from_larger_group():
+    groups = {"A": ["1", "2"], "B": ["3", "4", "5", "6"]}
+    points = {"3": 9, "4": 2, "5": 9, "6": 9}  # "4" is lowest in B
+    rebalance(groups, points)
+    assert "4" in groups["A"]
+    assert abs(len(groups["A"]) - len(groups["B"])) <= 1
+
+
+def test_rebalance_noop_when_within_one():
+    groups = {"A": ["1", "2", "3"], "B": ["4", "5"]}
+    before = {g: list(m) for g, m in groups.items()}
+    rebalance(groups, {})
+    assert groups == before
+
+
+def test_backfill_split_balances_eight_into_four_four():
+    groups = backfill_split(["8", "7", "6", "5", "4", "3", "2", "1"])
+    assert len(groups["A"]) == 4 and len(groups["B"]) == 4
+    # deterministic by sorted uid, alternating
+    assert groups["A"] == ["1", "3", "5", "7"]
+    assert groups["B"] == ["2", "4", "6", "8"]

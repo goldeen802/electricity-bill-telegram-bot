@@ -119,3 +119,24 @@ def _assign_degenerate(members, slots, points, last_task, weights):
     for i, task in enumerate(ordered_slots):
         buckets.setdefault(queue[i % len(queue)], []).append(task)
     return {uid: "+".join(ts) for uid, ts in buckets.items()}
+
+
+def rebalance(groups, points):
+    """Move the lowest-points member from the larger group to the smaller until
+    the two differ by at most one. Movers keep their points. Mutates + returns."""
+    a, b = "A", "B"
+    while abs(len(groups[a]) - len(groups[b])) >= 2:
+        big, small = (a, b) if len(groups[a]) > len(groups[b]) else (b, a)
+        mover = min(groups[big], key=lambda u: (points.get(u, 0), u))
+        groups[big].remove(mover)
+        groups[small].append(mover)
+    return groups
+
+
+def backfill_split(user_ids):
+    """Split a roster into two balanced groups, deterministically by sorted uid
+    (alternating A, B). Used once at rollout for existing members."""
+    groups = {"A": [], "B": []}
+    for i, uid in enumerate(sorted(str(u) for u in user_ids)):
+        groups["A" if i % 2 == 0 else "B"].append(uid)
+    return groups

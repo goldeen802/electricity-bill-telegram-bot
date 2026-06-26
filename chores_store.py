@@ -121,3 +121,57 @@ class ChoresStore:
         rebalance(self._data["groups"], self._data["points"])
         self._persist()
         return True
+
+    # ---- weekly cycle ----
+    def needs_assignment(self, iso_week):
+        return self._data.get("last_assigned_iso_week") != iso_week
+
+    def needs_reminder(self, iso_week):
+        return self._data.get("last_reminded_iso_week") != iso_week
+
+    def mark_reminded(self, iso_week):
+        self._data["last_reminded_iso_week"] = iso_week
+        self._persist()
+
+    def record_assignment(self, iso_week, duty_group, assignments):
+        """Persist a freshly computed week: archive the previous week to history,
+        add each member's task weight to their points, store last_task, and set
+        the new current_week with all-False done flags + the catch-up marker."""
+        prev = self._data.get("current_week")
+        if prev:
+            self._data["history"].append(prev)
+        for uid, task in assignments.items():
+            uid = str(uid)
+            for t in str(task).split("+"):
+                self._data["points"][uid] = self._data["points"].get(uid, 0) + self.weights.get(t, 0)
+            self._data["last_task"][uid] = task
+        self._data["current_week"] = {
+            "iso_week": iso_week,
+            "duty_group": duty_group,
+            "assignments": {str(u): t for u, t in assignments.items()},
+            "done": {str(u): False for u in assignments},
+        }
+        self._data["last_assigned_iso_week"] = iso_week
+        self._persist()
+
+    def mark_done(self, uid):
+        uid = str(uid)
+        cw = self._data.get("current_week")
+        if not cw or uid not in cw["done"]:
+            return False
+        cw["done"][uid] = True   # idempotent
+        self._persist()
+        return True
+
+    # ---- reads for handlers ----
+    def current_week(self):
+        return self._data.get("current_week")
+
+    def points_table(self):
+        return dict(self._data["points"])
+
+    def last_task_table(self):
+        return dict(self._data["last_task"])
+
+    def name_of(self, uid):
+        return self._data["names"].get(str(uid), str(uid))

@@ -62,3 +62,39 @@ def test_rejoin_resets_to_group_min_not_archived_total(tmp_path):
     others = [u for u in s.all_members()[g] if u != "1"]
     assert s._data["points"]["1"] == min(s._data["points"][u] for u in others)
     assert "1" not in s._data["archived"]
+
+
+def test_record_assignment_sets_week_points_and_guard(tmp_path):
+    s = make_store(tmp_path)
+    s.backfill(["1", "2", "3", "4"])
+    s.record_assignment("2026-W27", "A",
+                        {"1": "sweep", "2": "sweep", "3": "mop", "4": "wash"})
+    cw = s.current_week()
+    assert cw["iso_week"] == "2026-W27"
+    assert cw["done"] == {"1": False, "2": False, "3": False, "4": False}
+    assert s._data["points"]["1"] == 2          # sweep weight
+    assert s._data["last_task"]["4"] == "wash"
+    assert s.needs_assignment("2026-W27") is False
+    assert s.needs_assignment("2026-W28") is True
+
+
+def test_mark_done_is_idempotent(tmp_path):
+    s = make_store(tmp_path)
+    s.backfill(["1", "2", "3", "4"])
+    s.record_assignment("2026-W27", "A",
+                        {"1": "sweep", "2": "sweep", "3": "mop", "4": "wash"})
+    assert s.mark_done("3") is True
+    assert s.current_week()["done"]["3"] is True
+    assert s.mark_done("3") is True             # second tap: still True, no error
+    assert s.mark_done("999") is False          # not in this week
+
+
+def test_record_assignment_archives_previous_week_to_history(tmp_path):
+    s = make_store(tmp_path)
+    s.backfill(["1", "2", "3", "4"])
+    s.record_assignment("2026-W27", "A",
+                        {"1": "sweep", "2": "sweep", "3": "mop", "4": "wash"})
+    s.record_assignment("2026-W28", "B",
+                        {"1": "mop", "2": "wash", "3": "sweep", "4": "sweep"})
+    assert len(s._data["history"]) == 1
+    assert s._data["history"][0]["iso_week"] == "2026-W27"

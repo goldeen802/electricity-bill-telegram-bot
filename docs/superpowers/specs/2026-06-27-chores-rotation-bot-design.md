@@ -165,24 +165,74 @@ silently skipping a week:
 
 ### Hosting
 
-Build catch-up now (above) so the laptop-on-laptop deployment degrades
-gracefully. **Plan to move both bots to an always-on host** (free-tier cloud
-VM or a Raspberry Pi) so Monday 08:00 lands reliably; document the move but do
-not block initial delivery on it.
+Build catch-up now (above) so the laptop deployment degrades gracefully. For
+reliable Monday 08:00 delivery, **plan to move both bots to an always-on
+host**. Because the bot uses long-polling it needs **no public URL** — only a
+process that never sleeps. Good **free, always-on** options:
+
+- **Oracle Cloud Always Free** VM — genuinely always-on, no time limit (card to
+  sign up, no charge within free limits). Strong default.
+- **GCP e2-micro always-free** VM (select US regions) — similar alternative.
+- **Raspberry Pi at home** — one-time hardware (~$15–50), then free, full
+  control, PDF/QR files stay local. Best if hardware is acceptable.
+
+Avoid sleep-on-idle PaaS (Render/Railway free) — they would be asleep at 08:00.
+Deployment becomes a Linux `systemd` service instead of the Windows
+Startup-folder launcher; catch-up stays as a safety net. Both bots move
+together. Document the move but do not block initial delivery on it.
 
 ## Reminders
 
 Sunday **09:00** job (with the same catch-up guard): DM every member of the
 current duty group whose `done` is still false, with the ✅ Done button again.
 
-## Registration (easy, in-group)
+## Registration — `/start` is the only entry
 
-- A pinned group message / `/joinchores` command shows a single **"Join
-  chores"** button. One tap → `on_join(uid, name)` auto-places them in the
-  smaller group and replies which group they're in. No DM dance (already
-  unlocked via the bill bot).
-- Admin **`/groups`** manager mirrors the bill bot's `/people` inline UI:
-  list both groups, move a person between groups, or remove someone (buttons).
+No separate chores registration. Chores enrollment piggybacks on the existing
+`/start` flow (which already unlocks DMs and is required for bills):
+
+- **Existing members:** a **one-time backfill** at rollout splits everyone
+  already in the registry into balanced 4/4 groups (deterministic, by uid;
+  points all 0). Zero action required of them.
+- **New members:** when a user first completes the `/start` flow, they are
+  **auto-enrolled** via `on_join(uid, name)` into the smaller group. No extra
+  command or button.
+- Admin **`/groups`** manager (mirrors the bill bot's `/people` inline UI) is
+  the manual override: list both groups, move a person, or remove someone.
+
+## Commands & menu organisation
+
+Telegram's native "/" dropdown is a **flat list with no section headers**, so
+grouping is done two ways:
+
+- The flat menu is **ordered and emoji-tagged by area** (🧾 bills, 🧽 chores,
+  🛠 admin) and scoped per-user via the bill bot's existing `set_my_commands`
+  machinery (members see member commands; admins also see admin ones).
+- A **`/help`** command posts a formatted message with **bold section titles**
+  and related commands underneath — this is where the real grouping lives.
+
+**Member `/help`:**
+
+```
+🧾 Electricity Bill
+  /start    — register your room (one-time; also enrolls you in chores)
+  /br /sr1 /sr2 — submit your room's meter reading
+  /reading  — submit your own room's reading
+
+🧽 Chores
+  /chores   — this week's chores & who's done
+  (your weekly job + ✅ Done button arrive by DM every Monday)
+```
+
+**Admin `/help`** additionally shows:
+
+```
+🛠 Admin — Bills
+  /newbill /status /preview /send /headcount /people
+🛠 Admin — Chores
+  /groups        — view & manage chore groups
+  /chores_points — fairness audit (cumulative points)
+```
 
 ## Dashboard
 
@@ -219,8 +269,9 @@ current duty group whose `done` is still false, with the ✅ Done button again.
   weeks (spread stays ≤ 1); no-repeat invariant never violated; parity-trap
   avoidance with doubled sweep; `slots_for` for n = 2..5; `rebalance` moves the
   correct member and keeps groups within 1.
-- `tests/test_chores_store.py` — JSON round-trips; join/leave/rejoin points
-  rules; week rollover; catch-up guard (no double assign).
+- `tests/test_chores_store.py` — JSON round-trips; one-time backfill splits an
+  existing registry into balanced groups; join/leave/rejoin points rules; week
+  rollover; catch-up guard (no double assign).
 - Handlers kept thin; logic verified in the pure modules.
 
 ## Config additions
